@@ -1,0 +1,10 @@
+# Office lock files
+~$*
+# Local agent keys and env files, anywhere
+agents.local.json
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
