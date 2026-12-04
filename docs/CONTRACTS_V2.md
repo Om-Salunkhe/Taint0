@@ -5,8 +5,25 @@ includes the review fixes agreed with it, and the fixes from the Dec 4 review be
 [`packages/contracts`](../packages/contracts). Tests: 72 passing
 (`npm test`).
 
-**Status:** built and tested; **not deployed yet.** The live addresses in [CONTRACTS_GUIDE.md](CONTRACTS_GUIDE.md) are
-v1 until the redeploy. [DEPLOY.md](../packages/contracts/DEPLOY.md) covers the v2 deploy.
+**Status:** live on **Hedera testnet** (chain `296`) since **2026-12-05**. `npm run status` and `npm run crosscheck`:
+all OK. Pools not funded yet. Machine-readable copy:
+[`deployments/hedera-testnet.json`](../packages/contracts/deployments/hedera-testnet.json); ABIs in
+[`deployments/abi/`](../packages/contracts/deployments/abi). [DEPLOY.md](../packages/contracts/DEPLOY.md) covers
+redeploying.
+
+| Contract | EVM address | `apps/agents/.env` |
+| --- | --- | --- |
+| AttestationVerifier | [`0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B`](https://hashscan.io/testnet/contract/0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B) | — |
+| PolicyManager | [`0x955E0e78cc846dC7F115aEE9B6002dfea84A4A60`](https://hashscan.io/testnet/contract/0x955E0e78cc846dC7F115aEE9B6002dfea84A4A60) | `POLICY_MANAGER_ADDRESS` |
+| Escrow | [`0x6372A17BC69A6B81aa1606B563E47964A5044c56`](https://hashscan.io/testnet/contract/0x6372A17BC69A6B81aa1606B563E47964A5044c56) | `ESCROW_ADDRESS` |
+| InsurancePool, Sentinel | [`0xceB47957700D0c3167EFe3580E01B6c4dFa93553`](https://hashscan.io/testnet/contract/0xceB47957700D0c3167EFe3580E01B6c4dFa93553) | `SENTINEL_POOL_ADDRESS` |
+| InsurancePool, Vanguard | [`0x9C1AE7fC178184cEE2D6708BeA831C9698E19342`](https://hashscan.io/testnet/contract/0x9C1AE7fC178184cEE2D6708BeA831C9698E19342) | `VANGUARD_POOL_ADDRESS` |
+| InsurancePool, Alpha | [`0x76D311EeE680Bce37EADc28C2ca2cf7d9D8d2ca1`](https://hashscan.io/testnet/contract/0x76D311EeE680Bce37EADc28C2ca2cf7d9D8d2ca1) | `ALPHA_POOL_ADDRESS` |
+
+Settings: margins 10 / 20 / 5 bps and stop lines 60 / 75 / 85% (Sentinel / Vanguard / Alpha); each pool max 1,000 USDC
+total and 100 USDC per trade; lock window 30 min; claim grace 3 days; max payment window 2 h. The attester is
+`0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6` (unchanged from v1). The v1 contracts in
+[CONTRACTS_GUIDE.md](CONTRACTS_GUIDE.md) stay on chain but are no longer used.
 
 ## Changes after the review (Dec 4)
 
