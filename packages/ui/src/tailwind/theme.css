@@ -1,0 +1,261 @@
+/* Teal & Navy (dark) + Sand & Leather (light)
+   Light mode is unchanged from theme-ink-sand.css.
+   Dark mode: navy-ink surfaces, vivid teal brand, periwinkle-navy accent,
+   with gradient tokens so UI can blend both colours.
+   Dark is default, light via :root[data-theme="light"]. */
+
+@theme {
+  /* Surfaces: deep navy ink */
+  --color-canvas: #0a0f14;
+  --color-surface: #0f161d;
+  --color-surface-elevated: #17212b;
+  --color-surface-inset: #080c10;
+  --color-scrim: #000000;
+  --color-tint: #f2f0ec;
+  --color-on-brand: #06151a; /* dark text on bright teal */
+
+  /* Lines: blue-steel */
+  --color-line: #1f2c38;
+  --color-line-subtle: #18232d;
+  --color-line-strong: #2d3f50;
+
+  /* Text: sand on navy */
+  --color-foreground: #f2f0ec;
+  --color-foreground-secondary: #e0e4e6;
+  --color-foreground-muted: #c3ccd2;
+  --color-muted: #93a3ae;
+  --color-subtle: #66767f;
+
+  /* Brand: vivid teal */
+  --color-brand: #34c7b0;
+  --color-brand-hover: #52d6c1;
+  --color-brand-muted: #7fe0d0;
+  --color-brand-soft: #a9ebe0;
+  --color-brand-tint: #d3f6f0;
+  --color-brand-deep: #1f9a88;
+  --color-brand-darker: #167a6c;
+
+  /* Accent: lifted navy / periwinkle */
+  --color-accent: #6f8fe0;
+  --color-brand-wash: rgba(52, 199, 176, 0.09);
+  --color-brand-wash-border: rgba(52, 199, 176, 0.3);
+  --color-accent-wash: rgba(111, 143, 224, 0.1);
+
+  /* Status */
+  --color-success: #6fd08c;
+  --color-success-light: #93dea9;
+  --color-success-tint: #bdeccb;
+  --color-success-emphasis: #3fa862;
+
+  --color-danger: #ef6a73;
+  --color-danger-light: #f58f96;
+  --color-danger-tint: #f9bcc0;
+  --color-danger-emphasis: #d1464f;
+
+  --color-warning: #e8b04a; /* tan, brightened */
+  --color-warning-light: #efc271;
+  --color-warning-tint: #f4d79b;
+
+  --color-info: #b39cf0;
+  --color-info-light: #c9b9f5;
+
+  --text-5xs: 0.5rem;
+  --text-4xs: 0.5625rem;
+  --text-3xs: 0.625rem;
+  --text-2xs: 0.6875rem;
+  --text-xs-plus: 0.8125rem;
+  --text-base-plus: 1.0625rem;
+  --text-display-sm: 2.5rem;
+  --text-display-lg: 3.85rem;
+  --text-watermark: 22vw;
+
+  --shadow-glow:
+    0 0 25px -5px rgba(52, 199, 176, 0.35),
+    0 0 45px -10px rgba(111, 143, 224, 0.3);
+  --shadow-wipe: 0 25px 60px rgba(0, 0, 0, 0.95);
+  --shadow-thumb: 0 0 12px rgba(242, 240, 236, 0.85);
+}
+
+@theme inline {
+  --font-sans:
+    var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Headline serif: className="font-serif" */
+  --font-serif:
+    var(--font-cormorant, "Cormorant Garamond"), ui-serif, Georgia, Cambria,
+    "Times New Roman", serif;
+  --font-mono:
+    var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --grid-line-color: rgba(150, 190, 220, 0.04);
+  --canvas-line-rgb: 150, 190, 220;
+  --canvas-dot-rgb: 52, 199, 176;
+  --canvas-brand-rgb: 52, 199, 176;
+  --canvas-accent-rgb: 111, 143, 224;
+  --canvas-line-base-alpha: 0.04;
+  --canvas-line-peak-alpha: 0.09;
+
+  /* Multi-colour gradients (teal to navy-blue) */
+  --gradient-brand: linear-gradient(
+    135deg,
+    #34c7b0 0%,
+    #4aa9d6 50%,
+    #6f8fe0 100%
+  );
+  --gradient-brand-soft: linear-gradient(
+    135deg,
+    rgba(52, 199, 176, 0.16),
+    rgba(111, 143, 224, 0.16)
+  );
+  --gradient-canvas:
+    radial-gradient(
+      60% 50% at 15% 0%,
+      rgba(52, 199, 176, 0.12),
+      transparent 70%
+    ),
+    radial-gradient(
+      55% 45% at 90% 10%,
+      rgba(111, 143, 224, 0.14),
+      transparent 70%
+    );
+  --gradient-border: linear-gradient(
+    135deg,
+    rgba(52, 199, 176, 0.5),
+    rgba(111, 143, 224, 0.5)
+  );
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Sand paper */
+  --color-canvas: #f2f0ec;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #e9e5de;
+  --color-surface-inset: #ebe8e2;
+  --color-scrim: #1e1e1e;
+  --color-tint: #1e1e1e;
+  --color-on-brand: #ffffff;
+
+  --color-line: #ddd8cf;
+  --color-line-subtle: #e8e4dc;
+  --color-line-strong: #c4beb2;
+
+  --color-foreground: #1e1e1e;
+  --color-foreground-secondary: #2d2d2d;
+  --color-foreground-muted: #4a4743;
+  --color-muted: #6e6a63;
+  --color-subtle: #9a958c;
+
+  /* Leather */
+  --color-brand: #846349;
+  --color-brand-hover: #6e5239;
+  --color-brand-muted: #846349;
+  --color-brand-soft: #9a7a5e;
+  --color-brand-tint: #5a4330;
+  --color-brand-deep: #6e5239;
+  --color-brand-darker: #5a4330;
+  --color-accent: #3f524f; /* teal */
+  --color-brand-wash: rgba(132, 99, 73, 0.09);
+  --color-brand-wash-border: rgba(132, 99, 73, 0.35);
+  --color-accent-wash: rgba(63, 82, 79, 0.09);
+
+  --color-success: #3f6b52;
+  --color-success-light: #3f6b52;
+  --color-success-tint: #2f5440;
+  --color-success-emphasis: #3f6b52;
+
+  --color-danger: #b5453b;
+  --color-danger-light: #b5453b;
+  --color-danger-tint: #96362d;
+  --color-danger-emphasis: #b5453b;
+
+  --color-warning: #a8741a;
+  --color-warning-light: #8a5c10;
+  --color-warning-tint: #6f4a0d;
+
+  --color-info: #475160; /* navy */
+  --color-info-light: #38414f;
+
+  --shadow-glow: 0 0 25px -5px rgba(132, 99, 73, 0.2);
+  --shadow-wipe: 0 25px 60px rgba(30, 30, 30, 0.15);
+  --shadow-thumb: 0 0 12px rgba(132, 99, 73, 0.5);
+
+  --grid-line-color: rgba(30, 30, 30, 0.06);
+  --canvas-line-rgb: 132, 99, 73;
+  --canvas-dot-rgb: 110, 82, 57;
+  --canvas-brand-rgb: 132, 99, 73;
+  --canvas-accent-rgb: 63, 82, 79;
+  --canvas-line-base-alpha: 0.08;
+  --canvas-line-peak-alpha: 0.14;
+
+  /* Light gradients: leather to teal */
+  --gradient-brand: linear-gradient(
+    135deg,
+    #846349 0%,
+    #66705f 55%,
+    #3f524f 100%
+  );
+  --gradient-brand-soft: linear-gradient(
+    135deg,
+    rgba(132, 99, 73, 0.12),
+    rgba(63, 82, 79, 0.12)
+  );
+  --gradient-canvas:
+    radial-gradient(60% 50% at 15% 0%, rgba(132, 99, 73, 0.1), transparent 70%),
+    radial-gradient(55% 45% at 90% 10%, rgba(63, 82, 79, 0.1), transparent 70%);
+  --gradient-border: linear-gradient(
+    135deg,
+    rgba(132, 99, 73, 0.5),
+    rgba(63, 82, 79, 0.5)
+  );
+}
+
+.glass-panel {
+  background: color-mix(
+    in srgb,
+    var(--color-surface-elevated) 70%,
+    transparent
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--color-tint) 8%, transparent);
+}
+
+.glass-card {
+  background: color-mix(in srgb, var(--color-surface) 65%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid color-mix(in srgb, var(--color-tint) 6%, transparent);
+}
+
+.glow-ambient {
+  box-shadow: var(--shadow-glow);
+}
+
+/* Gradient helpers */
+.bg-gradient-brand {
+  background-image: var(--gradient-brand);
+  color: var(--color-on-brand);
+}
+
+.bg-gradient-canvas {
+  background-image: var(--gradient-canvas);
+}
+
+.text-gradient-brand {
+  background-image: var(--gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Card with a teal-to-navy gradient hairline border */
+.border-gradient {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    var(--gradient-border) border-box;
+}

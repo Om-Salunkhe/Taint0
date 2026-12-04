@@ -1,0 +1,16 @@
+{
+    "name": "taintzero",
+    "private": true,
+    "workspaces": [
+        "apps/*",
+        "packages/*"
+    ],
+    "scripts": {
+        "dev:web": "bun --filter @taintzero/web dev",
+        "build": "bun --filter @taintzero/web build",
+        "build:web": "bun --filter @taintzero/web build",
+        "start": "bun --filter @taintzero/web start",
+        "web:start": "bun --filter @taintzero/web start",
+        "start:web": "bun --filter @taintzero/web start",
+    }
+}

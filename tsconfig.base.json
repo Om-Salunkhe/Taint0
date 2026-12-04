@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "paths": {
+      "@taintzero/ui": ["./packages/ui/src"],
+      "@taintzero/ui/*": ["./packages/ui/src/*"],
+      "@taintzero/types": ["./packages/types/src"],
+      "@taintzero/types/*": ["./packages/types/src/*"]
+    }
+  }
+}
