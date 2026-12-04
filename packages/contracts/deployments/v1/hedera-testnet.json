@@ -1,0 +1,105 @@
+{
+  "network": "hederaTestnet",
+  "chainId": 296,
+  "deployedAt": "2026-12-04T10:54:10.175Z",
+  "deployer": "0x2256220d2Dbd5cb27e452C34265d18A0A31f80d5",
+  "usdc": {
+    "address": "0x0000000000000000000000000000000000068cDa",
+    "tokenId": "0.0.429274",
+    "decimals": 6
+  },
+  "contracts": {
+    "AttestationVerifier": "0x35dcF2E5ad5BA2C2A4b2850Cf276F8D33bDD4aE0",
+    "UnderwriterPool": "0xC7A3A9E8B4890AEc407a0D702560EDa1a986ce22",
+    "TaintZeroEscrow": "0x4C8b33d2F37b3780C8b0951Df1acb98b183f7D13"
+  },
+  "roles": {
+    "owner": "0x2256220d2Dbd5cb27e452C34265d18A0A31f80d5",
+    "attester": "0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6",
+    "insurers": [
+      "0x02b88D9EBFCf351B0504f0926da57507716876c3",
+      "0x45690434f5ae1097182a9085302aae8BD77eb3D0",
+      "0x034f6bA5816Ff87C4Bd63E62767a6760A4B0695F"
+    ],
+    "recoveryAgent": "0x4a4cBed9c79a5828aa77C000440E8ac3D62Ca91a"
+  },
+  "settings": {
+    "maxUtilizationBps": 8000,
+    "maxCoverPerPolicyUsdc": "10",
+    "paymentWindowSeconds": 7200,
+    "coverPeriodSeconds": 2592000
+  },
+  "eip712": {
+    "attester": {
+      "domain": {
+        "name": "TaintZero Attester",
+        "version": "1",
+        "chainId": 296,
+        "verifyingContract": "0x35dcF2E5ad5BA2C2A4b2850Cf276F8D33bDD4aE0"
+      },
+      "note": "Signed by the evidence service. Types: GET /v1/attester (types, walletPass.types)."
+    },
+    "quote": {
+      "domain": {
+        "name": "TaintZero Escrow",
+        "version": "1",
+        "chainId": 296,
+        "verifyingContract": "0x4C8b33d2F37b3780C8b0951Df1acb98b183f7D13"
+      },
+      "types": {
+        "Quote": [
+          {
+            "name": "tradeId",
+            "type": "string"
+          },
+          {
+            "name": "insurer",
+            "type": "address"
+          },
+          {
+            "name": "seller",
+            "type": "address"
+          },
+          {
+            "name": "buyer",
+            "type": "address"
+          },
+          {
+            "name": "tradeAmount",
+            "type": "uint256"
+          },
+          {
+            "name": "coverAmount",
+            "type": "uint256"
+          },
+          {
+            "name": "premiumAmount",
+            "type": "uint256"
+          },
+          {
+            "name": "insurerMargin",
+            "type": "uint256"
+          },
+          {
+            "name": "poolRiskFee",
+            "type": "uint256"
+          },
+          {
+            "name": "expiry",
+            "type": "uint64"
+          },
+          {
+            "name": "nonce",
+            "type": "uint256"
+          }
+        ]
+      },
+      "primaryType": "Quote"
+    }
+  },
+  "abis": {
+    "AttestationVerifier": "deployments/abi/AttestationVerifier.json",
+    "UnderwriterPool": "deployments/abi/UnderwriterPool.json",
+    "TaintZeroEscrow": "deployments/abi/TaintZeroEscrow.json"
+  }
+}
