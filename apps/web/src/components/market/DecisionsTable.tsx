@@ -17,10 +17,12 @@ import {
 } from "@taintzero/ui";
 import { StatusTag } from "@/components/shared/StatusTag";
 import { ExpandedDecisionRow } from "@/components/market/ExpandedDecisionRow";
-import type { DecisionEvent } from "@taintzero/types";
+import type { HcsTopic, InsurerQuoteEvent } from "@taintzero/types";
 
 interface DecisionsTableProps {
-  events: DecisionEvent[];
+  events: InsurerQuoteEvent[];
+  /** The HCS topic the quotes are posted on. */
+  quotesTopic?: HcsTopic;
   selectedFilter: string;
   searchQuery: string;
   isLoading?: boolean;
@@ -31,26 +33,41 @@ interface DecisionsTableProps {
 
 const FILTER_TABS = [
   { id: "all", label: "All" },
-  { id: "treasury.taintzero.eth", label: "Treasury" },
-  { id: "actuary.taintzero.eth", label: "Actuary" },
-  { id: "recovery.taintzero.eth", label: "Recovery" },
-  { id: "Decline", label: "Declined" },
+  { id: "sentinel", label: "Sentinel" },
+  { id: "vanguard", label: "Vanguard" },
+  { id: "alpha", label: "Alpha" },
+  { id: "refuse", label: "Refused" },
 ] as const;
 
-const isCleanProfile = (profile: string) => profile.includes("Clean");
+/** Salaried and settled buyers (groups A, B) are the low-risk ones. */
+const isLowRisk = (ev: InsurerQuoteEvent) => ev.group === "A" || ev.group === "B";
 
-function getOutcomeLabel(ev: DecisionEvent): string {
-  if (ev.payoutInr) {
-    return `${ev.agentName} · Paid ₹${ev.payoutInr.toLocaleString("en-IN")}`;
-  }
-  if (ev.feePct !== undefined) {
-    return `${ev.agentName} · ${ev.feePct}%`;
-  }
-  return ev.agentName;
+const feePct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
+function getOutcomeLabel(ev: InsurerQuoteEvent): string {
+  if (ev.decision === "refuse") return `${ev.insurerName} · refused`;
+  const menu = ev.offers.map((o) => `${o.coverPct}% for ${feePct(o.feeBps)}`).join(" · ");
+  return `${ev.insurerName} · ${menu}`;
+}
+
+function formatAmount(ev: InsurerQuoteEvent): string {
+  const parts: string[] = [];
+  if (ev.tradeUsdc !== undefined) parts.push(`${ev.tradeUsdc.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`);
+  if (ev.tradeInr !== undefined) parts.push(`₹${ev.tradeInr.toLocaleString("en-IN")}`);
+  return parts.join(" · ") || "—";
+}
+
+function timeAgo(iso: string): string {
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return new Date(iso).toLocaleDateString();
 }
 
 export function DecisionsTable({
   events,
+  quotesTopic,
   selectedFilter,
   searchQuery,
   isLoading = false,
@@ -65,7 +82,7 @@ export function DecisionsTable({
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const columns = useMemo<ColumnDef<DecisionEvent>[]>(
+  const columns = useMemo<ColumnDef<InsurerQuoteEvent>[]>(
     () => [
       {
         id: "expander",
@@ -83,7 +100,7 @@ export function DecisionsTable({
         accessorKey: "tradeId",
         header: "Trade",
         cell: ({ row }) => {
-          const clean = isCleanProfile(row.original.buyerProfile);
+          const clean = isLowRisk(row.original);
           return (
             <div className="flex items-center gap-3">
               <div
@@ -107,30 +124,31 @@ export function DecisionsTable({
         },
       },
       {
-        accessorKey: "amountInr",
+        id: "amount",
+        enableSorting: false,
         header: "Amount",
         cell: ({ row }) => (
           <span className="text-foreground font-medium tabular-nums">
-            ₹{row.original.amountInr.toLocaleString("en-IN")}
+            {formatAmount(row.original)}
           </span>
         ),
       },
       {
-        accessorKey: "buyerProfile",
-        header: "Buyer Profile",
+        accessorKey: "group",
+        header: "Risk group",
         cell: ({ row }) => (
           <span className="text-muted text-xs">
-            {row.original.buyerProfile}
+            {row.original.group} · {row.original.groupLabel}
           </span>
         ),
       },
       {
         id: "outcome",
         enableSorting: false,
-        header: "Department & Outcome",
+        header: "Insurer & offer",
         cell: ({ row }) => (
           <div className="flex items-center gap-2.5">
-            <StatusTag status={row.original.event} />
+            <StatusTag status={row.original.decision === "quote" ? "Quote" : "Decline"} />
             <span className="text-foreground-secondary text-xs">
               {getOutcomeLabel(row.original)}
             </span>
@@ -138,13 +156,13 @@ export function DecisionsTable({
         ),
       },
       {
-        accessorKey: "time",
+        accessorKey: "createdAt",
         header: "Time",
         enableSorting: false,
         meta: { align: "right" },
         cell: ({ row }) => (
           <span className="text-muted font-mono text-xs whitespace-nowrap">
-            {row.original.time}
+            {timeAgo(row.original.createdAt)}
           </span>
         ),
       },
@@ -165,7 +183,7 @@ export function DecisionsTable({
         <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div
             role="group"
-            aria-label="Filter by department or outcome"
+            aria-label="Filter by insurer or outcome"
             className="no-scrollbar border-line bg-surface-inset flex max-w-full items-center gap-1 self-start overflow-x-auto rounded-xl border p-1 text-xs"
           >
             {FILTER_TABS.map((tab) => {
@@ -184,7 +202,7 @@ export function DecisionsTable({
                 >
                   {active && (
                     <motion.span
-                      layoutId="firm-feed-tab-pill"
+                      layoutId="quotes-feed-tab-pill"
                       transition={pillTransition}
                       className="bg-brand-wash ring-brand-wash-border absolute inset-0 rounded-lg ring-1"
                     />
@@ -204,8 +222,8 @@ export function DecisionsTable({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search trade or profile..."
-              aria-label="Search decisions by trade or profile"
+              placeholder="Search trade, insurer or group..."
+              aria-label="Search quotes by trade, insurer or risk group"
               className="border-line bg-surface-inset text-foreground placeholder:text-subtle focus-visible:border-brand focus-visible:ring-brand/30 h-9 w-full rounded-xl border pr-8 pl-9 text-xs transition-colors outline-none focus-visible:ring-2 [&::-webkit-search-cancel-button]:hidden"
             />
             {searchQuery && (
@@ -239,7 +257,7 @@ export function DecisionsTable({
         >
           {isLoading
             ? "Loading…"
-            : `${events.length} ${events.length === 1 ? "event" : "events"}`}
+            : `${events.length} ${events.length === 1 ? "quote" : "quotes"}`}
         </span>
       </div>
 
@@ -259,8 +277,8 @@ export function DecisionsTable({
               title="No events found"
               description={
                 hasActiveFilters
-                  ? "No decisions match your current filters."
-                  : "No decisions have been recorded yet."
+                  ? "No quotes match your current filters."
+                  : "No insurer has quoted a trade yet."
               }
             />
           </div>
@@ -288,12 +306,12 @@ export function DecisionsTable({
                         {ev.tradeId}
                       </span>
                       <span className="text-foreground text-xs font-medium tabular-nums">
-                        ₹{ev.amountInr.toLocaleString("en-IN")}
+                        {formatAmount(ev)}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <StatusTag status={ev.event} />
+                      <StatusTag status={ev.decision === "quote" ? "Quote" : "Decline"} />
                       <ChevronRight
                         className={`text-muted h-4 w-4 transition-transform duration-200 ${
                           isExpanded ? "rotate-90" : ""
@@ -304,10 +322,10 @@ export function DecisionsTable({
 
                   <div className="text-muted flex flex-wrap items-center justify-between gap-1 text-xs">
                     <span className="truncate">
-                      {ev.buyerProfile} · {getOutcomeLabel(ev)}
+                      {ev.groupLabel} · {getOutcomeLabel(ev)}
                     </span>
                     <span className="font-mono text-3xs sm:text-xs">
-                      {ev.time}
+                      {timeAgo(ev.createdAt)}
                     </span>
                   </div>
                 </div>
@@ -322,7 +340,7 @@ export function DecisionsTable({
                       className="overflow-hidden"
                     >
                       <div className="pt-3">
-                        <ExpandedDecisionRow event={ev} />
+                        <ExpandedDecisionRow event={ev} quotesTopic={quotesTopic} />
                       </div>
                     </motion.div>
                   )}
@@ -335,20 +353,20 @@ export function DecisionsTable({
 
       <div className="hidden md:block">
         <DataTable
-          ariaLabel="Live firm feed"
+          ariaLabel="Insurer quotes"
           columns={columns}
           data={events}
           isLoading={isLoading}
           keyExtractor={(row) => row.id}
-          renderSubComponent={({ row }) => <ExpandedDecisionRow event={row} />}
+          renderSubComponent={({ row }) => <ExpandedDecisionRow event={row} quotesTopic={quotesTopic} />}
           emptyState={
             <div className="pb-8">
               <EmptyState
                 title="No events found"
                 description={
                   hasActiveFilters
-                    ? "No decisions match your current filters."
-                    : "No decisions have been recorded yet."
+                    ? "No quotes match your current filters."
+                    : "No insurer has quoted a trade yet."
                 }
               />
             </div>

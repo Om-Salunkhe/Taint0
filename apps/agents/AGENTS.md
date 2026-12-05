@@ -25,6 +25,11 @@ Read [README.md](README.md) first. Rules for changing this folder:
    - `src/quote.ts` (`Quote`) and the ABIs in `src/chain.ts` must match what Dev A deploys.
    - Statement types come from `apps/evidence/src/types.ts`.
    - Change both sides together.
+   - The HTTP API (`src/api.ts`) is the web app's contract: its adapters (`apps/web/src/lib/adapters/*`) and the
+     shapes in `packages/types` change in the same commit as a route.
+   - `GET /config` and `GET /accounts` serve only what the agents own (`config/agents.json`, account identities). The
+     web app reads contract values (pool metrics and caps, cover length range, debt) from the chain itself; don't add
+     chain reads to those routes.
 7. **OpenAI API usage** (`src/model.ts`, `src/recovery.ts`):
    - OpenAI TypeScript SDK, Responses API.
    - Structured output (`text.format`, strict JSON schema) for the quote answer; strict function tools.

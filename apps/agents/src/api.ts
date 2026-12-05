@@ -10,7 +10,10 @@ import { INSURERS, type Config, type InsurerKey } from './config.js';
 import { EvidenceError } from './evidence.js';
 import { hashscan } from './hedera.js';
 import type { Insurer } from './insurer.js';
-import type { Matcher } from './matching.js';
+import type { MatchingFeePayer } from './fraud.js';
+import { letterAccessError } from './letter.js';
+import { publicListing, type Listing, type Matcher } from './matching.js';
+import type { RecoveryCase } from './recovery.js';
 import type { DecisionMsg, EvidenceMsg, QuoteMsg, RequestMsg } from './messages.js';
 import type { Pools } from './pools.js';
 import type { Recovery } from './recovery.js';
@@ -33,7 +36,25 @@ const StartTrade = z.object({
   coverPct: z.number().int().positive().optional(),
 });
 
-const NewListing = z.object({ amountInr: z.number().positive().max(10_000_000), pricePaisePerUsdc: z.number().int().positive() });
+const wallet = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'expected a 0x wallet address');
+const NewListing = z.object({
+  amountInr: z.number().positive().max(10_000_000),
+  pricePaisePerUsdc: z.number().int().positive(),
+  /** The buyer's own wallet; the buyer agent's wallet when left out. */
+  buyerWallet: wallet.optional(),
+  notifyUrl: z.string().url().max(300).optional(),
+});
+const FromMatch = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().optional() });
+const NewOffer = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().default(100) });
+const Decision = z.object({ approvedBy: z.string().trim().min(1).max(80), reason: z.string().trim().min(10).max(500) });
+const LetterAccess = z.object({ signedAt: z.string().max(40), signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/) });
+
+/** A recovery case without the dispute letter: only the seller's wallet sees that (POST /recovery/:id/letter). */
+const withoutLetter = (c: RecoveryCase | undefined) => {
+  if (!c) return c;
+  const { letter, ...rest } = c;
+  return { ...rest, letterReady: !!letter };
+};
 const MatchQuery = z.object({
   amountUsdc: z.coerce.number().positive().max(1_000_000),
   coverPct: z.coerce.number().int().positive().default(100),
@@ -61,6 +82,8 @@ export function apiServer(d: {
   recovery: Recovery;
   pools: Pools;
   matcher: Matcher;
+  /** The buyer agent's x402 payer for the matching fee; absent when no fee account is set. */
+  feePayer?: MatchingFeePayer;
 }) {
   const { cfg, store } = d;
   if (!cfg.apiToken && !LOCAL_HOSTS.has(cfg.apiHost)) throw new Error(`Set API_TOKEN: API_HOST ${cfg.apiHost} is reachable from outside this machine`);
@@ -111,23 +134,68 @@ export function apiServer(d: {
   // The matching agent's directory. The buyer ID stays private.
   app.post(
     '/listings',
-    wrap((req) => d.matcher.register(parse(NewListing, req.body))),
+    wrap((req) => {
+      const l = parse(NewListing, req.body);
+      return step(d.matcher.register({ ...l, buyerWallet: l.buyerWallet ?? d.buyer.wallet }));
+    }),
+  );
+  // The buyer agent pays the matching fee (x402) for a listing in its own wallet; the agent then finds a seller.
+  // Other buyers pay at the x402 server's POST /auto-match themselves.
+  app.post(
+    '/listings/:id/auto-match',
+    wrap(async (req) => {
+      const l = d.matcher.get(id(req));
+      if (!l) throw new HttpError(404, 'NOT_FOUND');
+      if (!d.feePayer) throw new HttpError(503, 'MATCHING_FEE_OFF', 'Set MATCHING_FEE_ACCOUNT to turn on the paid auto-match');
+      if (l.buyerWallet.toLowerCase() !== d.buyer.wallet.toLowerCase()) throw new HttpError(409, 'NOT_AGENT_WALLET', 'This buyer pays the fee at POST /auto-match on the x402 server');
+      if (l.status !== 'listed') throw new HttpError(409, 'CONFLICT', `listing is ${l.status}`);
+      const paid = await step(d.feePayer.pay(l.listingId));
+      return { ...publicListing(d.matcher.get(l.listingId)!), payment: paid };
+    }),
   );
   app.get(
     '/listings/:id',
     wrap((req) => {
       const l = d.matcher.get(id(req));
       if (!l) throw new HttpError(404, 'NOT_FOUND');
-      const { buyerId: _private, ...shown } = l;
-      return shown;
+      return publicListing(l);
     }),
   );
+  // Every listing, newest first, without the private buyer ID.
+  app.get(
+    '/listings',
+    wrap(() =>
+      store
+        .workflows<Listing>('listing')
+        .map(({ buyerId: _private, ...shown }) => shown)
+        .sort((a, b) => b.listingId.localeCompare(a.listingId)),
+    ),
+  );
+
   app.get(
     '/matches',
     wrap((req) => {
       const q = parse(MatchQuery, req.query);
       return d.matcher.matches({ amountUsdc: q.amountUsdc, coverPct: q.coverPct, coverSeconds: Math.round(q.coverHours * 3600) });
     }),
+  );
+  // The seller picks a matched buyer: the trade starts with the buyer's own wallet, and the buyer is notified.
+  app.post(
+    '/matches/:id/trade',
+    wrap((req) => step(d.matcher.startFromMatch(id(req), parse(FromMatch, req.body)))),
+  );
+  // Seller offers for the auto-match: amount and cover only; the agent finds the buyer and the rate.
+  app.post(
+    '/offers',
+    wrap((req) => step(d.matcher.addOffer(parse(NewOffer, req.body)))),
+  );
+  app.get(
+    '/offers',
+    wrap(() => d.matcher.offers()),
+  );
+  app.post(
+    '/offers/:id/withdraw',
+    wrap((req) => step(Promise.resolve().then(() => d.matcher.withdrawOffer(id(req))))),
   );
 
   app.get(
@@ -157,7 +225,7 @@ export function apiServer(d: {
         quotes: store.messages('quotes', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as QuoteMsg) })),
         decision: store.messages('decisions', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as DecisionMsg) })),
         evidence: store.messages('evidence', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as EvidenceMsg) })),
-        recovery: d.recovery.get(tradeId),
+        recovery: withoutLetter(d.recovery.get(tradeId)),
         traces: Object.fromEntries(INSURERS.map((k) => [k, store.trace(k, tradeId)?.hash]).filter(([, h]) => h)),
         links: Object.fromEntries(Object.entries(cfg.topics).map(([k, t]) => [k, hashscan(cfg.network, 'topic', t)])),
       };
@@ -240,6 +308,60 @@ export function apiServer(d: {
     }),
   );
 
+  // The settings in config/agents.json a trade form needs: cover levels, the seller's rules, the buyer lock by risk
+  // group and each insurer's terms. Contract values (cover length range, pool caps, balances, debt) are not here: the
+  // web app reads those from the contracts themselves.
+  app.get(
+    '/config',
+    wrap(() => ({
+      network: cfg.network,
+      chainId: cfg.chainId,
+      token: { symbol: 'USDC', tokenId: cfg.usdcTokenId, decimals: 6 },
+      contractsReady: !!(cfg.contracts.escrow && cfg.contracts.policyManager),
+      coverLevels: cfg.pricing.coverTiers,
+      /** The price grows for cover longer than this. */
+      durationBaseDays: cfg.pricing.durationBaseDays,
+      quoteWindowSeconds: cfg.quoteWindowSeconds,
+      seller: cfg.seller,
+      escrow: cfg.escrow,
+      feeBps: { floor: cfg.pricing.feeFloorBps, cap: cfg.pricing.feeCapBps },
+      lockBpsByGroup: cfg.pricing.lockBpsByGroup,
+      groups: cfg.pricing.groups,
+      insurers: INSURERS.map((k) => {
+        const p = cfg.insurers[k];
+        return {
+          key: k,
+          name: p.name,
+          ens: p.ens,
+          style: p.style,
+          groups: p.groups,
+          tiersByGroup: p.tiersByGroup,
+          stopLinePct: p.stopLinePct,
+          perTradeLimitInr: p.perTradeLimitInr,
+          approvalAboveInr: p.approvalAboveInr,
+        };
+      }),
+      recovery: cfg.recovery,
+      models: { insurer: cfg.insurerModel, recovery: cfg.recoveryModel },
+      sellerUpiConfigured: !!cfg.sellerUpi,
+      /** The bounds `POST /trades` accepts. */
+      tradeLimits: { maxAmountInr: 10_000_000, maxAmountUsdc: 1_000_000, maxCoverHours: 24 * 365 },
+    })),
+  );
+
+  // Who the buyer and seller agents are on Hedera. Balances, debt and the buyer lock's credit live in the contracts;
+  // the web app reads them there.
+  app.get(
+    '/accounts',
+    wrap(() => {
+      const account = (id: string, evmAddress: string) => ({ accountId: id, evmAddress, link: hashscan(cfg.network, 'account', id) });
+      return {
+        buyer: account(cfg.accounts.buyer.id, d.buyer.wallet),
+        seller: { ...account(cfg.accounts.seller.id, d.seller.wallet), upiConfigured: !!cfg.sellerUpi },
+      };
+    }),
+  );
+
   app.get(
     '/traces/:agent/:id',
     wrap((req) => {
@@ -274,7 +396,40 @@ export function apiServer(d: {
     wrap((req) => {
       const c = d.recovery.get(id(req));
       if (!c) throw new HttpError(404, 'NOT_FOUND');
-      return c;
+      return withoutLetter(c);
+    }),
+  );
+  // The dispute letter, for the seller's wallet only: sign letterMessage(tradeId, signedAt) (src/letter.ts) with it.
+  app.post(
+    '/recovery/:id/letter',
+    wrap((req) => {
+      const tradeId = id(req);
+      const c = d.recovery.get(tradeId);
+      if (!c) throw new HttpError(404, 'NOT_FOUND');
+      const a = parse(LetterAccess, req.body);
+      const why = letterAccessError({ tradeId, sellerWallet: d.seller.wallet, ...a });
+      if (why) throw new HttpError(403, 'FORBIDDEN', why);
+      if (!c.letter) throw new HttpError(409, 'NO_LETTER', `case is ${c.phase}`);
+      return { tradeId, letter: c.letter, model: c.letterModel, replyDeadline: c.replyDeadline };
+    }),
+  );
+  // The buyer's review on BuyerLock: the team opens one (no claim) or approves a forfeit, with a reason kept here.
+  app.get(
+    '/reviews/:id',
+    wrap((req) => d.recovery.review(id(req))),
+  );
+  app.post(
+    '/reviews/:id/open',
+    wrap((req) => {
+      const b = parse(Decision, req.body);
+      return step(d.recovery.openReview(id(req), b.approvedBy, b.reason));
+    }),
+  );
+  app.post(
+    '/reviews/:id/forfeit',
+    wrap((req) => {
+      const b = parse(Decision, req.body);
+      return step(d.recovery.proposeForfeit(id(req), b.approvedBy, b.reason));
     }),
   );
   // The seller re-checks the hold (one Reclaim verification); a lifted hold asks the seller's agent to repay.

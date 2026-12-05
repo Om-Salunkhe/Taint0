@@ -6,10 +6,20 @@
 // Run: bun run trade
 
 import { createInterface } from 'node:readline/promises';
+import { letterMessage } from '../src/letter.js';
+import { evmWallet } from '../src/keys.js';
 
 const API = (process.env.AGENTS_API_URL ?? `http://${process.env.API_HOST ?? '127.0.0.1'}:${process.env.API_PORT ?? 4200}`).replace(/\/+$/, '');
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The letter is the seller's: this script signs for it with the seller's key from .env, as the seller's wallet would. */
+async function sellerLetter(tradeId: string) {
+  if (!process.env.SELLER_PRIVATE_KEY) return '(set SELLER_PRIVATE_KEY to read the letter)';
+  const signedAt = new Date().toISOString();
+  const signature = await evmWallet(process.env.SELLER_PRIVATE_KEY).signMessage(letterMessage(tradeId, signedAt));
+  return call<{ letter: string }>('POST', `/recovery/${tradeId}/letter`, { signedAt, signature }).then((r) => r.letter, (err: Error) => `(no letter: ${err.message})`);
+}
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
@@ -28,7 +38,7 @@ interface TradeView {
   quotes: { ens: string; decision: string; reason: string; offers: { coverPct: number; feeBps: number; shareBps: number; startRateBps: number }[] }[];
   decision: { outcome: string; reason: string; coverPct?: number; chosen: { insurer: string; feeBps: number; shareBps: number }[] }[];
   evidence: { evidence: string; seq: number }[];
-  recovery?: { phase: string; letter?: string; replyDeadline: string; rechecks?: { outcome?: string }[] };
+  recovery?: { phase: string; letterReady?: boolean; replyDeadline: string; rechecks?: { outcome?: string }[] };
   links: Record<string, string>;
 }
 
@@ -98,7 +108,7 @@ try {
       console.log(`\nHOLD proven, but the claim waits for the contracts (see the seller notes above). Retry with POST /trades/${start.tradeId}/claim once they are set.`);
       process.exit(0);
     }
-    console.log(`\nRECOVERY (${v.recovery.phase}), reply due by ${v.recovery.replyDeadline}:\n\n${v.recovery.letter ?? '(no letter: see the agents log)'}`);
+    console.log(`\nRECOVERY (${v.recovery.phase}), reply due by ${v.recovery.replyDeadline}:\n\n${await sellerLetter(start.tradeId)}`);
 
     const lifted = (await rl.question('\nShow the repayment? Lift the hold on Demo Bank\'s staff page, then type "y" (anything else ends): ')).trim();
     if (lifted.toLowerCase() === 'y') {

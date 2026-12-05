@@ -22,7 +22,7 @@ and smart contracts hold the money and enforce the limits.
 ![x402](https://img.shields.io/badge/x402-Micropayments-0A0A0A?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Prototype-orange?style=flat-square)
 
-[Status](#status) &nbsp;•&nbsp; [How It Works](#how-one-trade-works) &nbsp;•&nbsp; [The Insurers](#the-insurers) &nbsp;•&nbsp; [Quick Start](#quick-start) &nbsp;•&nbsp; [Limitations](#limitations)
+[How It Works](#how-one-trade-works) &nbsp;•&nbsp; [The Insurers](#the-insurers) &nbsp;•&nbsp; [Quick Start](#quick-start) &nbsp;•&nbsp; [Limitations](#limitations)
 
 </div>
 
@@ -37,7 +37,6 @@ and smart contracts hold the money and enforce the limits.
 - [The Insurers](#the-insurers)
 - [Actuarial Pricing](#actuarial-pricing)
 - [Security & Privacy by Design](#security--privacy-by-design)
-- [Status](#status)
 - [Quick Start](#quick-start)
 - [Limitations](#limitations)
 - [Roadmap](#roadmap)
@@ -189,50 +188,28 @@ Each insurer updates `PD` per group after every closed policy: `PD = (claims + 2
 
 ---
 
-## Status
-
-As of 5 December 2026:
-
-| Part                 | Where                                                                                      | State                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| **Web app**          | `apps/web`                                                                                 | Runs on mock data and still shows the earlier one-firm design        |
-| **Contracts (v2)**   | `packages/contracts`                                                                       | Deployed to Hedera testnet; 72 local tests pass                      |
-| **Evidence service** | `apps/evidence`                                                                            | Offline tests pass                                                   |
-| **Agents, Demo Bank** | `apps/agents`, `apps/demo-bank`                                                           | Offline tests pass; not yet run live                                 |
-| **Full trade on testnet** |                                                                                       | Not yet run                                                          |
-
-Contract addresses and the interface are in [`docs/CONTRACTS_V2.md`](./docs/CONTRACTS_V2.md). [`docs/CONTRACTS_GUIDE.md`](./docs/CONTRACTS_GUIDE.md) describes the earlier v1 contracts.
-
----
-
 ## Quick Start
 
-**Prerequisites:** [Bun](https://bun.sh/)
-
 ```bash
-# Install dependencies
 bun install
-
-# Launch the web app at http://localhost:3000
-bun run dev:web
 ```
 
-**Other scripts**
+Each app reads its own `.env`; copy it from the `.env.example` beside it.
+
+Run each in its own terminal, from the repo root:
 
 ```bash
-bun run build        # Production build
-bun run start        # Start production server
-bun run test         # Evidence, Demo Bank and agent tests
-bun run typecheck    # Type-check the services
-
-bun run dev:evidence    # Evidence service
-bun run dev:demo-bank   # Labelled test bank
-bun run dev:agents      # The six agents
-bun run setup:testnet   # Create the Hedera topics and agent settings
-bun run trade           # Guided end-to-end trade
+bun run dev:evidence   # :4000
+bun run dev:agents     # :4200
+bun run dev:web        # :3000  →  open http://localhost:3000
 ```
 
-Each service needs its own `.env`; start from its `.env.example` and read its README.
+For claims, also run the Demo Bank and expose it, then set the public URL as `DEMO_BANK_URL` in `apps/evidence/.env`:
+
+```bash
+bun run dev:demo-bank                            # :4100
+cloudflared tunnel --url http://localhost:4100
+```
 
 ---
 

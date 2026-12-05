@@ -10,7 +10,7 @@ import { Chain } from './chain.js';
 import { Matcher } from './matching.js';
 import { INSURERS, loadConfig, ROLES, type InsurerKey, type Role } from './config.js';
 import { EvidenceClient } from './evidence.js';
-import { FraudCheckBuyer, fraudServer } from './fraud.js';
+import { FraudCheckBuyer, fraudServer, MatchingFeePayer } from './fraud.js';
 import { agentClient, Mirror } from './hedera.js';
 import { Insurer } from './insurer.js';
 import { Pools } from './pools.js';
@@ -44,6 +44,7 @@ const buyer = new Buyer({ cfg, store, evidence, chain, mirror, hedera: clients.b
 const seller = new Seller({ cfg, store, evidence, mirror, chain, hedera: clients.seller, log });
 // A lifted hold: the recovery agent asks the seller's agent to repay the pools.
 const recovery = new Recovery({ cfg, store, evidence, chain, hedera: clients.recovery, llm, log, onHoldLifted: (id) => seller.repay(id) });
+const matcher = new Matcher({ cfg, store, evidence, pools, chain, buyer, seller, log });
 
 const bus = new Bus(cfg, mirror, store, log);
 bus.on('requests', (req, meta) => {
@@ -77,10 +78,10 @@ try {
 }
 
 if (cfg.insurers.vanguard.fraudCheck === 'sell') {
-  fraudServer({ cfg, store, evidence, log }).listen(cfg.fraudPort, () => log(`[vanguard] fraud check on :${cfg.fraudPort} (x402)`));
+  fraudServer({ cfg, store, evidence, log, matcher }).listen(cfg.fraudPort, () => log(`[vanguard] fraud check on :${cfg.fraudPort} (x402)`));
 }
-const matcher = new Matcher({ cfg, store, evidence, pools, log });
-apiServer({ cfg, store, buyer, seller, insurers, recovery, pools, matcher }).listen(cfg.apiPort, cfg.apiHost, () =>
+const feePayer = cfg.matchingFeeAccount ? new MatchingFeePayer(cfg, store) : undefined;
+apiServer({ cfg, store, buyer, seller, insurers, recovery, pools, matcher, feePayer }).listen(cfg.apiPort, cfg.apiHost, () =>
   log(`[api] http://${cfg.apiHost}:${cfg.apiPort}`),
 );
 
@@ -91,6 +92,8 @@ setInterval(() => {
   for (const k of INSURERS) void insurers[k].sweep().catch((err) => log(`[${k}] sweep failed: ${(err as Error).message}`));
   recovery.sweep();
   void buyer.sweepLocks();
+  void recovery.sweepReviews();
+  void matcher.sweep().catch((err) => log(`[matcher] sweep failed: ${(err as Error).message}`));
 }, 60_000);
 
 const stop = async () => {

@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS workflows (role TEXT NOT NULL, trade_id TEXT NOT NULL
 `;
 
 /** `choice`: the seller's cover choice for a trade. `listing`: a buyer in the matching agent's directory. */
-export type WorkflowRole = 'buyer' | 'seller' | 'recovery' | 'choice' | 'listing';
+export type WorkflowRole = 'buyer' | 'seller' | 'recovery' | 'choice' | 'listing' | 'offer' | 'review';
 
 export interface StoredMessage {
   topic: TopicName;
@@ -184,6 +184,20 @@ export class Store {
   }
 
   /** Whether any insurer recorded a paid claim against this buyer ID. */
+  /** This buyer's insured trades (any insurer), newest first, and whether a claim was paid on each. */
+  tradesOfBuyer(buyerId: string, limit = 25): { tradeId: string; claimed: boolean }[] {
+    const rows = this.db
+      .prepare("SELECT trade_id, MAX(status = 'claimed') AS claimed, MAX(start_at) AS at FROM policies WHERE buyer_id = ? GROUP BY trade_id ORDER BY at DESC LIMIT ?")
+      .all(buyerId, limit) as Row[];
+    return rows.map((r) => ({ tradeId: String(r.trade_id), claimed: Number(r.claimed) === 1 }));
+  }
+
+  /** The private buyer ID an insurer recorded for a trade, if any. */
+  buyerOfTrade(tradeId: string): string | undefined {
+    const r = this.db.prepare('SELECT buyer_id FROM policies WHERE trade_id = ? AND buyer_id IS NOT NULL LIMIT 1').get(tradeId) as Row | undefined;
+    return r ? String(r.buyer_id) : undefined;
+  }
+
   anyClaimAgainst(buyerId: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM policies WHERE buyer_id = ? AND status = 'claimed' LIMIT 1").get(buyerId);
   }

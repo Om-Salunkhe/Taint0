@@ -99,3 +99,20 @@ export function StatusTag({ status, size = "sm", className }: StatusTagProps) {
     </Tag>
   );
 }
+
+/** A trade status the adapter already toned (see lib/adapters/trades.ts). */
+export function ToneTag({
+  tone,
+  children,
+  size = "sm",
+}: {
+  tone: "neutral" | "brand" | "success" | "warning" | "danger";
+  children: React.ReactNode;
+  size?: "sm" | "md";
+}) {
+  return (
+    <Tag variant={tone} size={size} dot={tone === "warning" || tone === "danger"}>
+      {children}
+    </Tag>
+  );
+}

@@ -124,8 +124,15 @@ bun run typecheck
 The agents follow [docs/CONTRACTS_V3.md](../../docs/CONTRACTS_V3.md). Each offer signs a `lockBps` set by code from the
 buyer's risk group (`pricing.lockBpsByGroup`: safe 10%, balanced 20%, thin and mule 30%); the policy takes the highest.
 The buyer's agent releases an unused lock once the cover period and claim grace end, and withdraws anything credited to
-it (`BUYER_LOCK_ADDRESS`). Not built yet: the review's `openReview` / `proposeForfeit` with a team member's approval,
-insurers banning a buyer only on `Forfeited` (today any paid claim does), and pricing that counts the lock.
+it (`BUYER_LOCK_ADDRESS`).
+
+- **Prices count the lock.** It pays the first part of a claim, so the pool risks only the cover above it.
+- **The buyer's review.** A claim opens one on BuyerLock. A team member can open one without a claim
+  (`POST /reviews/:id/open`) or approve a forfeit (`POST /reviews/:id/forfeit`, `{ approvedBy, reason }`): the
+  recovery agent proposes it with the evidence's hash, and the team owner confirms it with `BuyerLock.confirmForfeit`
+  before the deadline. Past the deadline the agent closes it as returned. Reasons stay in the agents' store.
+- **Cleared buyers come back.** Insurers refuse a buyer with a `Forfeited` trade, an open review, or a claim with no
+  verdict; a buyer whose claim ended `Returned` may trade again, priced higher (`clearedClaimPdFactor`).
 
 ## Plan features
 
@@ -142,8 +149,17 @@ Added for [docs/PLAN.md](../../docs/PLAN.md):
   `GET /listings/:id`; `GET /matches?amountUsdc=&coverPct=&coverHours=` → up to three buyers with risk group and an
   indicative fee.
 
-Not built: starting a trade from a listing with another buyer's wallet (the buyer agent has one wallet), the buyer's
-matching fee, notifications, and the [buyer lock](../../docs/BUYER_LOCK_INTERFACE.md), which waits for the contracts.
+- **Matched buyers trade from their own wallet.** Listings need `buyerWallet`; `POST /matches/:listingId/trade`
+  `{ amountUsdc, coverHours, coverPct? }` starts the trade at the buyer's price. The pass, the escrow and the lock use
+  that wallet; calls only it can make (markPaymentStarted, refundOnMismatch, withdrawBuyer) are left to the buyer.
+- **Paid auto-match and notifications.** A listed buyer pays `matching.feeUsd` over x402 at `POST /auto-match`
+  `{ listingId }` on the x402 server (`FRAUD_PORT`), to `MATCHING_FEE_ACCOUNT`; the buyer agent can pay for its own
+  wallet with `POST /listings/:id/auto-match`. Sellers put USDC on offer (`POST /offers`
+  `{ amountUsdc, coverHours, coverPct }`), and the agent starts a trade with the best paid listing. The buyer is told
+  at each step (`notifications` on the listing, and `notifyUrl`, https only).
+- **The dispute letter is the seller's.** `GET /recovery/:id` and `GET /trades/:id` leave it out; `POST
+  /recovery/:id/letter` `{ signedAt, signature }` returns it for a fresh signature of `letterMessage` (src/letter.ts) by the
+  seller's wallet.
 
 ## API
 
@@ -152,15 +168,22 @@ the API refuses to start without it. Every route except `GET /health` then needs
 
 | Method | Path | What it does |
 | --- | --- | --- |
-| `POST` | `/trades` | `{ amountInr, amountUsdc, coverHours, buyerName? }` → `{ tradeId, verificationUrl }` (buyer's bank proof) |
+| `GET` | `/config` | The order form's settings from `config/agents.json`: cover levels, `durationBaseDays`, quote window, the seller's rules, fee floor/cap, buyer lock by risk group, each insurer's terms, recovery timing, models, whether the seller's UPI ID is set. Contract values (cover length range, claim grace, pool caps) are not here: read them from the contracts |
+| `GET` | `/accounts` | The buyer's and seller's Hedera account IDs, EVM addresses and HashScan links. Balances, debt and buyer-lock credit live on-chain |
+| `POST` | `/trades` | `{ amountInr, amountUsdc, coverHours, buyerName?, coverPct? }` → `{ tradeId, verificationUrl, amountInr, amountUsdc, reduced }` (buyer's bank proof) |
+| `GET` | `/trades` | `{ buyer, seller }`: every buyer and seller workflow |
 | `GET` | `/trades/:id` | Buyer and seller state, the topic messages for the trade, recovery, trace hashes |
-| `POST` | `/trades/:id/buyer-payment` | `{ utr }` → buyer's payment proof page |
+| `POST` | `/trades/:id/cover` | `{ coverPct }`: the cover level the seller's agent uses (before it decides, or before a requote) |
+| `POST` | `/trades/:id/buyer-payment` | `{ utr? }` → buyer's payment proof page |
 | `POST` | `/trades/:id/seller-payment` | `{ utr? }` → seller's payment proof page |
 | `POST` | `/trades/:id/hold` | `{ utr }` → seller's Demo Bank hold proof page |
 | `POST` | `/trades/:id/seller-approve` | Seller approves a trade above their approval size |
 | `POST` | `/trades/:id/requote` | Seller re-decides with every still-valid quote (after an insurer approval) |
 | `POST` | `/trades/:id/claim` | Retries the claim on a proven hold (after the contracts are set) |
-| `POST` | `/trades/:id/repay` | Seller repays what the claim paid (after the hold is lifted) |
+| `POST` | `/trades/:id/repay` | Seller repays what the claim paid (any time after the claim) |
+| `POST` | `/listings` | `{ amountInr, pricePaisePerUsdc }` → `{ listingId, verificationUrl }` (one bank proof) |
+| `GET` | `/listings`, `/listings/:id` | Buy listings, newest first, without the private buyer ID |
+| `GET` | `/matches` | `?amountUsdc=&coverPct=&coverHours=` → up to three listed buyers with risk group and starting fee |
 | `GET` | `/agents` | Each insurer: settings, live pool, scorecard per risk group, recent quotes; x402 payments; approvals |
 | `GET` | `/traces/:agent/:id` | An insurer's full step list for a trade (its hash is on the quote) |
 | `POST` | `/approvals/:id` | `{ decision: "approve" \| "reject" }`; approving makes the insurer quote again |

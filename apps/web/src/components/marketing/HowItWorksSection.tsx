@@ -399,26 +399,26 @@ const STEPS: StepData[] = [
   },
   {
     num: "02",
-    title: "Actuarial Pricing & Risk Gate",
+    title: "Competing Signed Quotes",
     serviceBadge: "AI",
     serviceName:
-      "Treasury guards U < 80% and skips x402 spend on salaried buyers; Actuary prices PD × LGD + r_cap·U² + M_base.",
+      "Sentinel, Vanguard and Alpha each price the trade from a formula, let a model move it inside a band, and post a signed quote; an insurer stops quoting past its pool's stop line.",
     diagram: <UnderwriterIsoDiagram />,
   },
   {
     num: "03",
-    title: "Guarded Escrow & Review",
+    title: "Policy & Escrow",
     serviceBadge: "SC",
     serviceName:
-      "Routine trades lock collateral and settle automatically; oversized policies pause on-chain for human co-sign.",
+      "The seller's agent takes the cheapest valid offers, creates the policy and locks the USDC in Escrow; big trades wait for a person's approval first.",
     diagram: <EscrowIsoDiagram />,
   },
   {
     num: "04",
-    title: "Instant Payout & Subrogation",
+    title: "Claim & Recovery",
     serviceBadge: "LP",
     serviceName:
-      "On a proven bank hold, the pool pays upfront in 4.2s while Recovery contests the 20-day lien to repay the pool.",
+      "On a proven bank hold, the pools pay the cover on-chain; the recovery agent writes to the bank and the seller repays if the money is released.",
     diagram: <PayoutIsoDiagram />,
   },
 ];

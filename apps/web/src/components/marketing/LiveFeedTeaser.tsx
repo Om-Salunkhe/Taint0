@@ -3,13 +3,14 @@
 import React from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
-import { Link } from "@taintzero/ui";
+import { Link, Skeleton } from "@taintzero/ui";
+import { InlineError } from "@/components/shared/QueryErrors";
 import { fadeInUp, TRANSITIONS } from "@/lib/motion";
-import { useFirmOverview } from "@/lib/queries/firm";
+import { useAgentsDashboard } from "@/lib/queries/agents";
 
 export function LiveFeedTeaser() {
-  const { data: firm } = useFirmOverview();
-  const feed = firm?.feedTeaser ?? [];
+  const { data, isLoading, isError, error, refetch, isFetching } = useAgentsDashboard();
+  const feed = (data?.quotes ?? []).slice(0, 6);
 
   return (
     <section className="border-tint/[0.06] relative z-10 w-full py-20">
@@ -23,7 +24,7 @@ export function LiveFeedTeaser() {
       >
         <div>
           <h2 className="text-foreground mt-3 text-3xl font-light tracking-tight sm:text-4xl">
-            Watch governed underwriting in public
+            Every quote is public on Hedera
           </h2>
         </div>
         <div className="flex items-center gap-6">
@@ -40,7 +41,7 @@ export function LiveFeedTeaser() {
             animated={false}
             className="group text-brand-muted hover:text-brand-soft flex items-center gap-2 text-sm font-normal transition-colors duration-200"
           >
-            <span>Open Agent Arena</span>
+            <span>Open the insurer console</span>
             <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
           </Link>
         </div>
@@ -54,13 +55,30 @@ export function LiveFeedTeaser() {
         className="border-tint/[0.06] bg-tint/[0.015] mt-8 overflow-hidden rounded-xl border"
       >
         <div className="divide-tint/[0.04] divide-y">
+          {isLoading ? (
+            <div className="space-y-3 p-5 sm:px-6">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-10 w-full rounded-lg" />
+              ))}
+            </div>
+          ) : !data && isError ? (
+            <div className="p-5 sm:px-6">
+              <InlineError
+                message={`Live quotes couldn't be loaded: ${error.message}`}
+                onRetry={() => void refetch()}
+                busy={isFetching}
+              />
+            </div>
+          ) : (
+            feed.length === 0 && <p className="text-muted p-6 text-sm">No insurer has quoted a trade yet.</p>
+          )}
           {feed.map((ev) => (
             <div
               key={ev.id}
               className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:px-6"
             >
               <div className="flex items-center gap-4">
-                {ev.approved ? (
+                {ev.decision === "quote" ? (
                   <CheckCircle2 className="text-success-light h-5 w-5" />
                 ) : (
                   <XCircle className="text-danger-light h-5 w-5" />
@@ -71,14 +89,16 @@ export function LiveFeedTeaser() {
                       {ev.tradeId}
                     </span>
                     <span className="text-muted text-xs">&middot;</span>
-                    <span className="text-muted text-xs">{ev.agentEns}</span>
+                    <span className="text-muted text-xs">{ev.ens}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-2">
-                    <span className="text-foreground text-sm font-medium">
-                      ₹{ev.amountInr.toLocaleString("en-IN")}
-                    </span>
+                    {ev.tradeInr !== undefined && (
+                      <span className="text-foreground text-sm font-medium">
+                        ₹{ev.tradeInr.toLocaleString("en-IN")}
+                      </span>
+                    )}
                     <span className="bg-tint/[0.04] text-3xs text-foreground-muted rounded px-1.5 py-0.5 font-mono">
-                      {ev.profileLabel}
+                      {ev.groupLabel}
                     </span>
                   </div>
                 </div>
@@ -87,15 +107,17 @@ export function LiveFeedTeaser() {
               <div className="flex items-center justify-between sm:justify-end sm:gap-8">
                 <div className="text-left sm:text-right">
                   <span className="text-foreground text-xs font-medium">
-                    {ev.decision}
+                    {ev.decision === "quote" ? "Quoted" : "Refused"}
                   </span>
-                  {ev.rateLabel !== undefined && (
+                  {ev.offers[0] && (
                     <span className="text-brand-muted ml-2 font-mono text-xs">
-                      {ev.rateLabel}
+                      from {(Math.min(...ev.offers.map((o) => o.feeBps)) / 100).toFixed(2)}%
                     </span>
                   )}
                 </div>
-                <span className="text-muted font-mono text-xs">{ev.time}</span>
+                <span className="text-muted font-mono text-xs">
+                  {new Date(ev.createdAt).toLocaleTimeString()}
+                </span>
               </div>
             </div>
           ))}

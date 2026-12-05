@@ -18,7 +18,7 @@ interface StatItem {
 
 export function LiveStatsStrip() {
   const { data, isLoading, isError } = useMarketOverview();
-  const stats = data?.stats;
+  const stats = data?.totals;
 
   if (isLoading) {
     return (
@@ -36,8 +36,7 @@ export function LiveStatsStrip() {
     return (
       <section className="relative z-10 w-full py-10">
         <div className="border-tint/[0.06] bg-tint/[0.015] text-muted rounded-xl border p-5 text-center text-xs">
-          Real-time market statistics currently unavailable. Retrying
-          connection...
+          Live numbers are unavailable: the agents service is not answering.
         </div>
       </section>
     );
@@ -46,31 +45,29 @@ export function LiveStatsStrip() {
   const items: StatItem[] = [
     {
       label: "Trades Covered",
-      value: stats.policiesMinted,
-      suffix: "+",
+      value: stats.totalPolicies,
       decimals: 0,
-      sub: "Verified P2P trades",
+      sub: `${stats.activePolicies} cover periods running`,
+    },
+    {
+      label: "Pools",
+      value: stats.balanceUsdc,
+      suffix: " USDC",
+      decimals: 2,
+      sub: `${stats.utilizationPct}% promised to live cover`,
     },
     {
       label: "Claims Paid",
-      value: Number((stats.payoutsInr / 100000).toFixed(1)),
-      prefix: "₹",
-      suffix: "L",
-      decimals: 1,
-      sub: "Upfront + subrogation",
+      value: stats.claimsPaidUsdc,
+      suffix: " USDC",
+      decimals: 2,
+      sub: "Proven bank holds",
     },
     {
-      label: "Avg Payout",
-      value: stats.avgPayoutSeconds,
-      suffix: "s",
-      decimals: 1,
-      sub: "Hold proof to wallet",
-    },
-    {
-      label: "Firm Actors",
-      value: stats.activeUnderwriters,
+      label: "Insurers Quoting",
+      value: stats.activeInsurers,
       decimals: 0,
-      sub: "Treasury · Actuary · Recovery",
+      sub: (data?.insurers ?? []).map((i) => i.name).join(" · "),
     },
   ];
 

@@ -35,6 +35,11 @@ export interface BuyerTrade {
   marked?: boolean;
   /** Set once the unused lock came back. */
   lockReleased?: boolean;
+  /**
+   * A matched buyer's own wallet: the escrow pays the USDC there. Calls only that wallet may make (markPaymentStarted,
+   * refundOnMismatch, withdrawBuyer) are the buyer's to make; this agent tells them instead.
+   */
+  externalWallet?: string;
   notes: string[];
 }
 
@@ -122,7 +127,8 @@ export class Buyer {
    * Opens a trade: starts the bank proof, bound to the buyer's wallet and naming the seller's, and returns the page
    * where the buyer signs in.
    */
-  async startTrade(input: { amountInr: number; amountUsdc: number; coverHours: number; buyerName?: string; seller?: string }) {
+  async startTrade(input: { amountInr: number; amountUsdc: number; coverHours: number; buyerName?: string; seller?: string; buyerWallet?: string }) {
+    const external = input.buyerWallet && input.buyerWallet.toLowerCase() !== this.wallet.toLowerCase() ? input.buyerWallet : undefined;
     const tradeId = `tz-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const seller = input.seller ?? this.d.cfg.accounts.seller.id;
     const sellerWallet = await this.d.mirror.evmAddress(seller);
@@ -141,7 +147,7 @@ export class Buyer {
     const p = await this.d.evidence.startProof(tradeId, {
       check: 'pass_sbi',
       amountInr,
-      buyerWallet: this.wallet,
+      buyerWallet: external ?? this.wallet,
       sellerWallet,
       ...(input.buyerName ? { buyerName: input.buyerName } : {}),
     });
@@ -153,6 +159,7 @@ export class Buyer {
       coverSeconds: Math.round(input.coverHours * 3600),
       buyerName: input.buyerName,
       seller,
+      ...(external ? { externalWallet: external } : {}),
       passProof: { id: p.id, url: p.verificationUrl, status: p.status },
       notes: [],
     };
@@ -293,6 +300,10 @@ export class Buyer {
 
   /** A signed payment mismatch: the buyer returns the escrowed USDC to the seller, which cancels the policy. */
   private async refund(t: BuyerTrade, payment: Attestation) {
+    if (t.externalWallet) {
+      this.note(t, 'the buyer can refund the seller with refundOnMismatch from their own wallet; otherwise the trade expires at its deadline');
+      return;
+    }
     try {
       const tx = await this.d.chain.refundOnMismatch(t.tradeId, payment);
       this.note(t, `escrow refunded to the seller (${tx})`);
@@ -315,6 +326,11 @@ export class Buyer {
   async markIfSellerSilent(tradeId: string) {
     const t = this.get(tradeId);
     if (!t || t.marked || t.phase !== 'payment_proving') return t;
+    if (t.externalWallet) {
+      this.note(t, 'seller still silent: the buyer can call markPaymentStarted on Escrow from their own wallet for 15 more minutes');
+      this.save(t);
+      return t;
+    }
     if (this.d.store.messages('evidence', tradeId).some((m) => (m.body as EvidenceMsg).evidence === 'payment')) return t;
     try {
       const tx = await this.d.chain.markPaymentStarted(tradeId);

@@ -1,363 +1,249 @@
 "use client";
 
-import React, {
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { useRouter } from "next/navigation";
-import { useForm, FormProvider } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { HelpCircle, FileText, Shield } from "lucide-react";
-import { toast } from "@taintzero/ui";
+import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowUpRight, HelpCircle, Loader2 } from "lucide-react";
+import { ErrorState } from "@taintzero/ui";
+import type { AgentAccountsResponse, AgentsDashboardResponse, TradeConfig, TradeRole } from "@taintzero/types";
 import { HelpDrawer } from "@/components/shared/HelpDrawer";
-import { OrderFormCard } from "@/components/trade/OrderFormCard";
-import { OrderPreviewCard } from "@/components/trade/OrderPreviewCard";
 import { CreateTradeSkeleton } from "@/components/trade/CreateTradeSkeleton";
-import { useTxTracker } from "@/components/shared/TxTracker";
-import { useCreateTrade, type CreateTradeInput } from "@/lib/queries/trades";
-import { useAccountState, useUpdateAccount } from "@/lib/queries/account";
-import { useTradeBuilderConfig } from "@/lib/queries/config";
-import {
-  fiatToCrypto,
-  quoteSell,
-  tokenRate,
-  underwriterTier,
-} from "@/lib/pricing/cover";
-import {
-  buildTradeOrderSchema,
-  type TradeOrderFormValues,
-} from "@/lib/schemas/trade";
-import type {
-  TradeBuilderConfig,
-  TradeSide,
-  TradeTokenSymbol,
-} from "@taintzero/types";
-import type { JumpTarget } from "./formParts";
-import { TradeConfigProvider } from "./TradeConfigContext";
-import { useUpiStore } from "@/lib/stores/upi";
+import { useTradeConfig } from "@/lib/queries/config";
+import { useAgentAccounts } from "@/lib/queries/account";
+import { useAgentsDashboard } from "@/lib/queries/agents";
+import { useRoleStore } from "@/lib/stores/role";
+import { AutoHeight, EASE, NetworkRow, OrderLayout, PositionCard, SideSwitch, useOrderLayout } from "./formParts";
+import { OrderTicket, Swap } from "./OrderTicket";
+import type { Loaded } from "./orderSpec";
+import { InlineError, RefreshError } from "@/components/shared/QueryErrors";
+import { useSellOrder } from "./SellOrderForm";
+import { useBuyListing } from "./BuyListingForm";
 
-type Token = TradeTokenSymbol;
-
-/**
- * Form values for a side from the defaults. Switching side resets: the two forms share no fields but the token.
- * A UPI ID the seller saved on this device wins over the preset's.
- */
-function valuesFor(
-  preset: TradeBuilderConfig["orderDefaults"],
-  side: TradeSide,
-  tokenSymbol: Token,
-): TradeOrderFormValues {
-  if (side === "buy") return { side, tokenSymbol, ...preset.buy };
-  const savedUpi = useUpiStore.getState().upiId;
-  return {
-    side,
-    tokenSymbol,
-    ...preset.sell,
-    upiId: savedUpi || preset.sell.upiId,
-  };
-}
-
-function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
-  const router = useRouter();
-  const { startTx, updateStep } = useTxTracker();
-
-  const defaultToken = config.tokens[0]?.id ?? "USDT";
-  const schema = useMemo(
-    () => buildTradeOrderSchema(config.limits),
-    [config.limits],
-  );
-  const { data: accountData } = useAccountState();
-  const updateAccount = useUpdateAccount();
-  const createTrade = useCreateTrade();
-
-  const lastAccountIdRef = useRef<string | null>(null);
-
-  const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"form" | "preview">("form");
-  const [targetHighlight, setTargetHighlight] = useState<JumpTarget | null>(
-    null,
-  );
-  const highlightTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const activeAccount = accountData?.activeAccount;
-
-  const methods = useForm<TradeOrderFormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: valuesFor(
-      config.orderDefaults,
-      config.orderDefaults.side,
-      defaultToken,
-    ),
-    mode: "onChange",
-  });
-
-  // Load the saved UPI ID from localStorage, then prefill it unless the seller already typed one.
-  const savedUpi = useUpiStore((st) => st.upiId);
-  useEffect(() => {
-    void useUpiStore.persist.rehydrate();
-  }, []);
-  useEffect(() => {
-    if (!savedUpi || methods.getValues("side") !== "sell") return;
-    if (methods.getFieldState("upiId").isDirty) return;
-    methods.setValue("upiId", savedUpi, { shouldValidate: true });
-  }, [savedUpi, methods]);
-
-  const resetToSide = useCallback(
-    (side: TradeSide) => {
-      if (methods.getValues("side") === side) return;
-      methods.reset(
-        valuesFor(config.orderDefaults, side, methods.getValues("tokenSymbol")),
-      );
-    },
-    [methods, config.orderDefaults],
-  );
-
-  useEffect(() => {
-    if (!activeAccount) return;
-    if (lastAccountIdRef.current === activeAccount.id) return;
-    lastAccountIdRef.current = activeAccount.id;
-    resetToSide(activeAccount.role === "buyer" ? "buy" : "sell");
-  }, [activeAccount, resetToSide]);
-
-  const handleSideChange = (nextSide: TradeSide) => {
-    resetToSide(nextSide);
-
-    const targetRole = nextSide === "buy" ? "buyer" : "seller";
-    const targetAccount = accountData?.demoAccounts.find(
-      (a) => a.role === targetRole,
-    );
-
-    if (targetAccount && targetAccount.id !== activeAccount?.id) {
-      const previousAccountId = activeAccount?.id ?? null;
-      lastAccountIdRef.current = targetAccount.id;
-      void updateAccount
-        .mutateAsync({
-          action: "switch_account",
-          accountId: targetAccount.id,
-        })
-        .then(() => {
-          toast.success(`Switched to ${targetAccount.label}`);
-        })
-        .catch(() => {
-          // Quietly keep the current profile; the form already switched side.
-          lastAccountIdRef.current = previousAccountId;
-        });
-    }
-  };
-
-  const handleJumpTo = (target: JumpTarget) => {
-    setMobileTab("form");
-    if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
-    setTargetHighlight(target);
-    highlightTimeoutRef.current = setTimeout(() => {
-      setTargetHighlight(null);
-    }, 1200);
-
-    setTimeout(() => {
-      const el = document.getElementById(`field-${target}`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
-  };
-
-  const onSubmit = methods.handleSubmit(async (values) => {
-    startTx(
-      "tx-create-trade",
-      values.side === "buy"
-        ? "Create Buy Order"
-        : "Create Protected Sell Order",
-    );
-    updateStep("submitting");
-
-    const sellerAccount = accountData?.demoAccounts.find(
-      (a) => a.role === "seller",
-    );
-    const buyerAccount = accountData?.demoAccounts.find(
-      (a) => a.role === "buyer",
-    );
-
-    if (!sellerAccount || !buyerAccount) {
-      updateStep("failed", undefined, "Account details are still loading");
-      return;
-    }
-
-    try {
-      const result = await createTrade.mutateAsync(
-        toCreateTradeInput(values, config, {
-          sellerId: sellerAccount.id,
-          sellerName: sellerAccount.legalName,
-          buyerId: buyerAccount.id,
-        }),
-      );
-
-      updateStep("confirmed", result.protocolMeta.hcsReceiptTx);
-      router.push(`/trades/${result.trade.id}`);
-    } catch {
-      updateStep("failed", undefined, "Could not create order");
-    }
-  });
-
-  return (
-    <TradeConfigProvider value={config}>
-      <FormProvider {...methods}>
-        <div className="mx-auto w-full max-w-7xl space-y-4 sm:space-y-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
-                Create an order
-              </h1>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsHelpOpen(true)}
-                className="border-tint/[0.08] bg-tint/[0.02] text-foreground-muted hover:bg-tint/[0.05] hover:text-foreground flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors sm:flex-initial sm:px-3.5"
-              >
-                <HelpCircle className="text-brand-muted h-3.5 w-3.5" />
-                <span>How P2P works</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="border-tint/[0.08] bg-tab-track grid grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden">
-            <button
-              type="button"
-              onClick={() => setMobileTab("form")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
-                mobileTab === "form"
-                  ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>Order Details</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileTab("preview")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
-                mobileTab === "preview"
-                  ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span>Shield Ticket</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
-            <div
-              className={`space-y-4 lg:col-span-7 ${
-                mobileTab === "form" ? "block" : "hidden lg:block"
-              }`}
-            >
-              <OrderFormCard
-                onSideChange={handleSideChange}
-                onSubmit={onSubmit}
-                isSubmitting={createTrade.isPending}
-                targetHighlight={targetHighlight}
-                onSwitchToPreview={() => setMobileTab("preview")}
-              />
-            </div>
-
-            <div
-              className={`lg:sticky lg:top-24 lg:col-span-5 ${
-                mobileTab === "preview" ? "block" : "hidden lg:block"
-              }`}
-            >
-              <OrderPreviewCard onJumpTo={handleJumpTo} />
-            </div>
-          </div>
-        </div>
-
-        <HelpDrawer
-          isOpen={isHelpOpen}
-          onClose={() => setIsHelpOpen(false)}
-          title="P2P Freeze Cover Guide"
-          steps={config.helpSteps}
-        />
-      </FormProvider>
-    </TradeConfigProvider>
-  );
-}
-
-/** Form values → API input. The seller's numbers come from the same quote the form showed. */
-function toCreateTradeInput(
-  values: TradeOrderFormValues,
-  config: Pick<TradeBuilderConfig, "pricing" | "tokens">,
-  parties: { sellerId: string; sellerName: string; buyerId: string },
-): CreateTradeInput {
-  const { pricing } = config;
-  const rate = tokenRate(config.tokens, values.tokenSymbol);
-  const base = {
-    sellerId: parties.sellerId,
-    sellerName: parties.sellerName,
-    tokenSymbol: values.tokenSymbol,
-    rate,
-  };
-
-  if (values.side === "buy") {
-    return {
-      ...base,
-      side: "buy",
-      buyerId: parties.buyerId,
-      amountInr: values.fiatAmount,
-      amountCrypto: fiatToCrypto(rate, values.fiatAmount),
-    };
-  }
-
-  const q = quoteSell(pricing, rate, values);
-  return {
-    ...base,
-    side: "sell",
-    amountInr: q.receiveInr,
-    amountCrypto: q.soldCrypto,
-    coverWindow: values.coverWindow,
-    upiId: values.upiId,
-    cover: {
-      underwriter: values.underwriter,
-      premiumSource: values.premiumSource,
-      premiumPct: q.premiumPct,
-      premiumCrypto: q.premiumCrypto,
-      buyerLockPct: underwriterTier(pricing, values.underwriter)
-        ?.buyerLockPct ?? {
-        min: 0,
-        max: 0,
-      },
-    },
-  };
-}
-
-function CreateTradeLoader() {
-  const { data: config, isError, refetch } = useTradeBuilderConfig();
-
-  if (isError) {
-    return (
-      <div className="text-muted mx-auto max-w-md py-16 text-center text-sm">
-        <p>Could not load the order form.</p>
-        <button
-          type="button"
-          onClick={() => void refetch()}
-          className="text-brand-soft mt-3 text-xs font-medium underline"
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (!config) return <CreateTradeSkeleton />;
-  return <CreateTradeContent config={config} />;
-}
+/** How one trade runs, step by step, in the agents' terms. */
+const HOW_IT_WORKS = [
+  {
+    title: "1. The buyer proves their bank account",
+    description:
+      "The buyer signs in to their own netbanking through Reclaim. The evidence service signs rounded facts (salary, balance cover, sudden incoming money), never the balance or the account number.",
+  },
+  {
+    title: "2. Three insurers quote",
+    description:
+      "Sentinel, Vanguard and Alpha each price the freeze risk from those facts and post a signed menu of cover levels, or refuse, on Hedera.",
+  },
+  {
+    title: "3. Your agent buys cover and locks the USDC",
+    description:
+      "It takes the cheapest offers that fill the cover, pays the fees to PolicyManager and locks the USDC in Escrow until the payment deadline.",
+  },
+  {
+    title: "4. The buyer pays by UPI; both sides prove it",
+    description:
+      "When the buyer's and your payment proofs match, Escrow releases the USDC to the buyer and the cover period starts.",
+  },
+  {
+    title: "5. A proven bank hold pays out",
+    description:
+      "If your bank holds money for that UPI payment, prove the hold. The pools pay the smaller of the amount held and the cover; you repay if the bank releases it.",
+  },
+];
 
 export function CreateTradePage() {
+  const configQuery = useTradeConfig();
+  const accountsQuery = useAgentAccounts();
+  const agentsQuery = useAgentsDashboard();
+  const config = configQuery.data;
+  const role = useRoleStore((s) => s.role);
+  const setRole = useRoleStore((s) => s.setRole);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  // The side is kept on this device; wait for it so the page doesn't flash the wrong form.
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    void Promise.resolve(useRoleStore.persist.rehydrate()).finally(() => setHydrated(true));
+  }, []);
+
+  if (!config) {
+    if (configQuery.isError) {
+      return (
+        <ErrorState
+          title="Trading is not available"
+          message={configQuery.error.message}
+          onRetry={() => void configQuery.refetch()}
+          className="mx-auto max-w-md"
+        />
+      );
+    }
+    return <CreateTradeSkeleton />;
+  }
+  if (!hydrated) return <CreateTradeSkeleton />;
+
   return (
-    <Suspense fallback={<CreateTradeSkeleton />}>
-      <CreateTradeLoader />
-    </Suspense>
+    <div className="mx-auto w-full max-w-7xl space-y-4 sm:space-y-6">
+      <motion.div
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: EASE }}
+        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div>
+          <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">Create an order</h1>
+          <p className="text-muted mt-1 text-sm">
+            <Swap id={role}>
+              {role === "seller"
+                ? "Your agent buys cover for this one trade from the insurers who price it lowest."
+                : "List yourself once with a bank check; sellers see your risk group, never your account."}
+            </Swap>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsHelpOpen(true)}
+          className="border-tint/[0.08] bg-tint/[0.02] text-foreground-muted hover:bg-tint/[0.05] hover:text-foreground flex items-center justify-center gap-1.5 self-start rounded-xl border px-3 py-2 text-xs font-medium transition-colors sm:self-auto sm:px-3.5"
+        >
+          <HelpCircle className="text-brand-muted h-3.5 w-3.5" />
+          <span>How P2P works</span>
+        </button>
+      </motion.div>
+
+      <RefreshError
+        what="trade settings"
+        error={configQuery.isError ? configQuery.error : null}
+        updatedAt={configQuery.dataUpdatedAt}
+        onRetry={() => void configQuery.refetch()}
+        busy={configQuery.isFetching}
+      />
+
+      <OrderPage
+        config={config}
+        accounts={{
+          data: accountsQuery.data,
+          error: accountsQuery.isError ? accountsQuery.error : null,
+          retry: () => void accountsQuery.refetch(),
+          busy: accountsQuery.isFetching,
+        }}
+        agents={{
+          data: agentsQuery.data,
+          error: agentsQuery.isError ? agentsQuery.error : null,
+          retry: () => void agentsQuery.refetch(),
+          busy: agentsQuery.isFetching,
+        }}
+        role={role}
+        onRoleChange={setRole}
+      />
+
+      <HelpDrawer isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} title="One protected trade" steps={HOW_IT_WORKS} />
+    </div>
   );
+}
+
+const swapIn = {
+  initial: { opacity: 0, y: 6 },
+  animate: { opacity: 1, y: 0, transition: { duration: 0.22, ease: EASE } },
+  exit: { opacity: 0, y: -6, transition: { duration: 0.14, ease: EASE } },
+};
+
+/**
+ * The form card, position card and ticket render once and stay mounted; switching side swaps only the fields and
+ * values inside them. Both sides keep their own form state, so switching back keeps what was typed.
+ */
+function OrderPage({
+  config,
+  accounts,
+  agents,
+  role,
+  onRoleChange,
+}: {
+  config: TradeConfig;
+  accounts: Loaded<AgentAccountsResponse>;
+  agents: Loaded<AgentsDashboardResponse>;
+  role: TradeRole;
+  onRoleChange: (role: TradeRole) => void;
+}) {
+  const { mobileTab, setMobileTab, highlight, jumpTo } = useOrderLayout();
+  const sell = useSellOrder({ config, accounts, agents, highlight });
+  const buy = useBuyListing({ config, highlight });
+  const order = role === "seller" ? sell : buy;
+  const { submit } = order;
+  const ready = submit.isValid && !submit.isPending;
+
+  const form = (
+    <form onSubmit={(e) => void submit.onSubmit(e)} className="space-y-4">
+      <section className="border-tint/[0.08] bg-surface space-y-5 rounded-2xl border p-4 sm:space-y-6 sm:p-6">
+        <NetworkRow network={config.network} ready={config.contractsReady} />
+        <SideSwitch role={role} onChange={onRoleChange} token={config.token.symbol} />
+        <AutoHeight className="-m-1.5" innerClassName="p-1.5">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={role} {...swapIn}>
+              {order.fields}
+            </motion.div>
+          </AnimatePresence>
+        </AutoHeight>
+      </section>
+
+      <PositionCard rows={order.position} onInspect={() => setMobileTab("preview")}>
+        <motion.button
+          type="submit"
+          disabled={!ready}
+          whileTap={ready ? { scale: 0.985 } : undefined}
+          className={`mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition-colors sm:mt-5 sm:h-12 sm:text-sm ${
+            ready
+              ? "bg-brand text-on-brand hover:bg-brand-hover"
+              : "bg-tint/[0.06] text-foreground-secondary cursor-not-allowed opacity-70"
+          }`}
+        >
+          <Swap id={submit.isPending ? "pending" : `${role}-${submit.isValid}`} className="gap-2">
+            {submit.isPending ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>{submit.pendingLabel}</span>
+              </>
+            ) : submit.isValid ? (
+              <>
+                <span>{submit.idleLabel}</span>
+                <ArrowUpRight className="h-4 w-4 shrink-0" />
+              </>
+            ) : (
+              <span>{submit.incompleteLabel}</span>
+            )}
+          </Swap>
+        </motion.button>
+        <AutoHeight>
+          <AnimatePresence initial={false}>
+            {submit.error && (
+              <motion.div
+                key="submit-error"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2, ease: EASE }}
+                className="mt-3"
+              >
+                <InlineError message={submit.error} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </AutoHeight>
+        <AutoHeight>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p key={role} {...swapIn} className="text-muted mt-3 text-center text-[11px] leading-relaxed">
+              {submit.note}
+            </motion.p>
+          </AnimatePresence>
+        </AutoHeight>
+      </PositionCard>
+    </form>
+  );
+
+  const preview = (
+    <>
+      <OrderTicket network={config.network} token={config.token.symbol} {...order.ticket} onJumpTo={jumpTo} />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={role} {...swapIn}>
+          {order.aside}
+        </motion.div>
+      </AnimatePresence>
+    </>
+  );
+
+  return <OrderLayout mobileTab={mobileTab} onMobileTab={setMobileTab} form={form} preview={preview} />;
 }

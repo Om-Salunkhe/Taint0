@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { PoolView } from "@/components/pool/PoolView";
 
 export const metadata: Metadata = {
-  title: "Underwriter Pool",
+  title: "Insurer pools",
   description:
-    "Deposit USDC into the shared underwriter balance sheet and earn a share of seller freeze-cover premiums.",
+    "The three insurer pool contracts on Hedera: balances, cover promised, caps, fees and claims.",
 };
 
 export default function PoolPage() {

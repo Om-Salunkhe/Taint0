@@ -1,196 +1,44 @@
-export type UnderwriterPosture = "Cautious" | "Balanced" | "Aggressive";
+// The insurers' pools, combined (PLAN §7). The web app reads balances and caps from the pool contracts; fees earned,
+// claims paid and policy counts are the agents' records (GET /agents) and are null while the agents are down.
 
-export type BuyerRiskProfile =
-  "Clean" | "Clean Salaried" | "Thin history" | "Mule-like" | "Rented Mule";
+import type { InsurerKey, InsurerPool } from "./agents";
 
-export type DecisionEventType =
-  | "Quote"
-  | "Decline"
-  | "Policy minted"
-  | "Payout"
-  | "Escrow released"
-  | "Policy expired"
-  | "Approval requested"
-  | "x402 Intel Purchase";
-
-export interface RiskScoreBreakdown {
-  accountAgeYears: number;
-  seasoningDays: number;
-  hasSalaryCredits: boolean;
-  outflowVelocity24h: number;
-  score: number;
-}
-
-export interface GuardrailCheck {
+export interface PoolInsurerRow {
+  key: InsurerKey;
   name: string;
-  limit: string;
-  actual: string;
-  passed: boolean;
-}
-
-export interface DecisionEvent {
-  id: string;
-  time: string;
-  timestamp: number;
-  event: DecisionEventType;
-  agentEns: string;
-  agentName: string;
-  posture: UnderwriterPosture;
-  tradeId: string;
-  amountInr: number;
-  amountUsdt: number;
-  buyerProfile: BuyerRiskProfile;
-  feePct?: number;
-  feeInr?: number;
-  payoutInr?: number;
-  reason: string;
-  guardrails?: string[];
-  txHash: string;
-  riskBreakdown: RiskScoreBreakdown;
-  guardrailChecks: GuardrailCheck[];
-  hcsSequenceNumber: number;
-  hcsTopicId: string;
-  toolTrace?: string[];
-}
-
-export interface AgentCapabilityInfo {
-  covers: string[];
-  declines: string[];
-  tools: string[];
-  x402Role: string;
-  hoverSummary: string;
-}
-
-export interface UnderwriterPool {
-  id: string;
   ens: string;
-  name: string;
-  posture: UnderwriterPosture;
-  poolBalanceInr: number;
-  poolBalanceUsdc: number;
-  atRiskInr: number;
-  capInr: number;
-  lossRatio: number;
-  premiumsEarnedInr: number;
-  claimsPaidInr: number;
-  quotesToday: number;
-  pricingAccuracy: number;
-  reliability: number;
-  address: string;
-  strategyBio: string;
+  /** InsurancePool.getPoolMetrics(); null when the pool couldn't be read, `poolError` says why. */
+  pool: InsurerPool | null;
+  poolError?: string;
+  /** Pool use at which the contract refuses new cover, percent (InsurancePool.limits). */
+  stopLinePct: number | null;
+  /** The pool contract's caps; null when the chain couldn't be read. */
+  limits: { maxTotalUsdc: number; maxPerTradeUsdc: number } | null;
+  feesEarnedUsdc: number | null;
+  claimsPaidUsdc: number | null;
 }
 
-export interface MarketOverviewStats {
-  activeCoverInr: number;
-  policiesMinted: number;
-  payoutsInr: number;
-  avgPayoutSeconds: number;
-  quotesToday: number;
-  activeUnderwriters: number;
-}
-
-export interface MarketOverviewResponse {
-  stats: MarketOverviewStats;
-  pools: UnderwriterPool[];
-}
-
-export interface DecisionFeedResponse {
-  events: DecisionEvent[];
-  total: number;
-}
-
-export interface FirmDepartmentStat {
-  label: string;
-  value: string;
-  hint: string;
-  bar?: number;
-}
-
-export interface FirmFormulaExample {
-  label: string;
-  breakdown: string;
-  outcome: string;
-  tone: "success" | "danger";
-}
-
-export interface FirmDepartmentInfo {
-  id: string;
-  key: "treasury" | "actuary" | "recovery";
-  ens: string;
-  name: string;
-  roleTag: string;
-  tagVariant: "success" | "brand" | "warning";
-  summary: string;
-  strategyBio: string;
-  address: string;
-  stats: FirmDepartmentStat[];
-  canDo: string[];
-  blockedOrCoSign: string[];
-  tools: string[];
-  x402Role: string;
-  formulaNote?: {
-    equation: string;
-    examples: FirmFormulaExample[];
-  };
-}
-
-export interface FirmGuardrailMatrix {
-  autonomous: {
-    title: string;
-    description: string;
-    rules: string[];
-  };
-  reviewBeforeSettle: {
-    title: string;
-    description: string;
-    rules: string[];
-  };
-}
-
-export interface FirmFeedTeaserEvent {
-  id: string;
-  tradeId: string;
-  agentEns: string;
-  agentName: string;
-  amountInr: number;
-  profileLabel: string;
-  decision: string;
-  rateLabel?: string;
-  time: string;
-  approved: boolean;
-}
-
-/** The firm's three departments, their guardrails and a short decision feed. */
-export interface FirmOverviewResponse {
-  departments: FirmDepartmentInfo[];
-  guardrailMatrix: FirmGuardrailMatrix;
-  feedTeaser: FirmFeedTeaserEvent[];
-}
-
-/** One insurer's slice of the shared underwriter balance sheet. */
-export interface PoolRiskCap {
-  insurer: "sentinel" | "vanguard" | "alpha";
-  name: string;
-  /** Utilization at which this insurer stops quoting. */
-  stopLinePct: number;
-  perTradeLimitInr: number;
+export interface PoolTotals {
+  balanceUsdc: number;
+  promisedUsdc: number;
+  /** Promised ÷ balance across the pools that could be read, 0–100. */
   utilizationPct: number;
-}
-
-export interface PoolPosition {
-  depositedUsdc: number;
-  earnedUsdc: number;
-  sharePct: number;
+  feesEarnedUsdc: number | null;
+  claimsPaidUsdc: number | null;
+  activePolicies: number | null;
+  totalPolicies: number | null;
 }
 
 export interface PoolOverviewResponse {
-  totalDepositsUsdc: number;
-  reservedUsdc: number;
-  utilizationPct: number;
-  apyPct: number;
-  premiums30dUsdc: number;
-  claimsPaid30dUsdc: number;
-  riskCaps: PoolRiskCap[];
-  /** Null until the user has deposited. */
-  position: PoolPosition | null;
+  /** Hedera network, for explorer links. */
+  network: string;
+  /** Whether the agents' records (fees, claims, policies) could be read. */
+  agentsAvailable: boolean;
+  totals: PoolTotals;
+  insurers: PoolInsurerRow[];
+  /**
+   * Whether anyone can deposit. InsurancePool.deposit/withdraw are owner-only until staking is built (PLAN build step
+   * 4), so this is false and the UI shows deposits as not available yet.
+   */
+  depositsOpen: boolean;
 }

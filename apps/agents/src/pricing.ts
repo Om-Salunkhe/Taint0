@@ -42,6 +42,8 @@ export interface RateInput {
   /** The cover length, and the days it can last at the base rate; the base rate when either is left out. */
   coverSeconds?: number;
   durationBaseDays?: number;
+  /** The buyer's lock in basis points of the trade: a claim takes it before pool money. */
+  lockBps?: number;
 }
 
 /** 1 up to the base length, then in proportion: 14 days on a 7-day base costs twice as much. */
@@ -51,7 +53,9 @@ export const durationFactor = (coverSeconds?: number, baseDays?: number) =>
 /** Starting rate in basis points of the trade amount (two decimals kept). */
 export function startingRateBps(r: RateInput): number {
   const m = (r.coverPct ?? 100) / 100;
-  const expectedLoss = r.pd * (r.lgd * Math.min(m, 1) + (r.excessLoss ?? 0) * Math.max(m - 1, 0));
+  // The lock pays the first part of a claim, so the pool only risks the cover above it (up to 100% of the trade).
+  const lock = (r.lockBps ?? 0) / 10_000;
+  const expectedLoss = r.pd * (r.lgd * Math.max(Math.min(m, 1) - lock, 0) + (r.excessLoss ?? 0) * Math.max(m - 1, 0));
   const base = expectedLoss + r.rCap * r.utilization ** 2 * m + r.marginBps / 10_000;
   const rate = base * durationFactor(r.coverSeconds, r.durationBaseDays);
   return Math.round(rate * 10_000 * 100) / 100;
