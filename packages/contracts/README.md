@@ -16,8 +16,9 @@ Three competing insurers (Sentinel, Vanguard, Alpha) share each policy, and each
   **[docs/CONTRACTS_V2.md](../../docs/CONTRACTS_V2.md)**; what the buyer lock adds or changes is in
   **[docs/CONTRACTS_V3.md](../../docs/CONTRACTS_V3.md)**.
 - **To deploy:** follow [DEPLOY.md](DEPLOY.md).
-- **v1:** v1 (one shared pool, one insurer per trade) is still live on testnet until the redeploy. Its addresses and
-  ABIs are kept in `deployments/v1/`.
+- **Live:** v3 on Hedera testnet since 2026-12-05; addresses in [docs/CONTRACTS_V3.md](../../docs/CONTRACTS_V3.md)
+  and `deployments/hedera-testnet.json`.
+- **Retired:** v2 (`deployments/v2/`, its pools emptied into v3) and v1 (`deployments/v1/`) stay on chain, unused.
 
 ## The flow
 
