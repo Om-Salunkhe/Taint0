@@ -1,0 +1,241 @@
+// HTTP API for the web app and scripts/run-trade.ts. Binds to API_HOST (127.0.0.1 by default): it starts proofs and
+// approves things, so don't expose it without putting auth in front.
+
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import type { Buyer } from './buyer.js';
+import { INSURERS, type Config, type InsurerKey } from './config.js';
+import { EvidenceError } from './evidence.js';
+import { hashscan } from './hedera.js';
+import type { Insurer } from './insurer.js';
+import type { DecisionMsg, EvidenceMsg, QuoteMsg, RequestMsg } from './messages.js';
+import type { Pools } from './pools.js';
+import type { Recovery } from './recovery.js';
+import type { Seller } from './seller.js';
+import type { Store } from './store.js';
+
+const tradeIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const utr = z.string().regex(/^\d{12}$/, 'UTR is the 12-digit UPI reference');
+
+const StartTrade = z.object({
+  amountInr: z.number().positive().max(10_000_000),
+  amountUsdc: z.number().positive().max(1_000_000),
+  coverHours: z.number().positive().max(24 * 365),
+  buyerName: z.string().trim().min(1).max(120).optional(),
+});
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message?: string,
+  ) {
+    super(message ?? code);
+  }
+}
+
+const json = (v: unknown) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x)));
+
+export function apiServer(d: {
+  cfg: Config;
+  store: Store;
+  buyer: Buyer;
+  seller: Seller;
+  insurers: Record<InsurerKey, Insurer>;
+  recovery: Recovery;
+  pools: Pools;
+}) {
+  const { cfg, store } = d;
+  const app = express();
+  app.use(express.json({ limit: '32kb' }));
+  const wrap =
+    (fn: (req: Request, res: Response) => Promise<unknown> | unknown) =>
+    (req: Request, res: Response, next: NextFunction) =>
+      Promise.resolve(fn(req, res))
+        .then((body) => (res.headersSent ? undefined : res.json(json(body))))
+        .catch(next);
+  const parse = <T>(schema: z.ZodType<T>, v: unknown): T => {
+    const r = schema.safeParse(v);
+    if (!r.success) throw new HttpError(400, 'BAD_REQUEST', z.prettifyError(r.error));
+    return r.data;
+  };
+  const id = (req: Request) => parse(tradeIdParam, req.params.id);
+  /** A step asked for in the wrong state (e.g. repay before a claim) is a 409, not a server error. */
+  const step = async <T>(p: Promise<T>): Promise<T> => {
+    try {
+      return await p;
+    } catch (err) {
+      if (err instanceof HttpError || err instanceof EvidenceError) throw err;
+      throw new HttpError(409, 'CONFLICT', (err as Error).message);
+    }
+  };
+
+  app.get('/health', (_req, res) => void res.json({ ok: true }));
+
+  app.post(
+    '/trades',
+    wrap((req) => d.buyer.startTrade(parse(StartTrade, req.body))),
+  );
+
+  app.get(
+    '/trades',
+    wrap(() => ({
+      buyer: store.workflows('buyer'),
+      seller: store.workflows('seller'),
+    })),
+  );
+
+  app.get(
+    '/trades/:id',
+    wrap((req) => {
+      const tradeId = id(req);
+      const buyer = d.buyer.get(tradeId);
+      const seller = d.seller.get(tradeId);
+      if (!buyer && !seller) throw new HttpError(404, 'NOT_FOUND');
+      return {
+        tradeId,
+        buyer,
+        seller,
+        request: store.messages('requests', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as RequestMsg) })),
+        quotes: store.messages('quotes', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as QuoteMsg) })),
+        decision: store.messages('decisions', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as DecisionMsg) })),
+        evidence: store.messages('evidence', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as EvidenceMsg) })),
+        recovery: d.recovery.get(tradeId),
+        traces: Object.fromEntries(INSURERS.map((k) => [k, store.trace(k, tradeId)?.hash]).filter(([, h]) => h)),
+        links: Object.fromEntries(Object.entries(cfg.topics).map(([k, t]) => [k, hashscan(cfg.network, 'topic', t)])),
+      };
+    }),
+  );
+
+  app.post(
+    '/trades/:id/buyer-payment',
+    wrap((req) => d.buyer.startPayment(id(req), req.body?.utr === undefined ? undefined : parse(utr, req.body.utr))),
+  );
+  app.post(
+    '/trades/:id/seller-payment',
+    wrap((req) => d.seller.startPaymentProof(id(req), req.body?.utr === undefined ? undefined : parse(utr, req.body.utr))),
+  );
+  app.post(
+    '/trades/:id/hold',
+    wrap((req) => d.seller.startHoldProof(id(req), parse(utr, req.body?.utr))),
+  );
+  app.post(
+    '/trades/:id/seller-approve',
+    wrap((req) => d.seller.approve(id(req))),
+  );
+  app.post(
+    '/trades/:id/requote',
+    wrap((req) => d.seller.decide(id(req), { late: true })),
+  );
+  // Retries the claim on a proven hold (e.g. once the contracts exist).
+  app.post(
+    '/trades/:id/claim',
+    wrap((req) => step(d.seller.claim(id(req)))),
+  );
+  // Repays what the claim paid, after the hold is lifted.
+  app.post(
+    '/trades/:id/repay',
+    wrap((req) => step(d.seller.repay(id(req)))),
+  );
+
+  app.get(
+    '/agents',
+    wrap(async () => {
+      const insurers = await Promise.all(
+        INSURERS.map(async (k) => {
+          const ins = d.insurers[k];
+          const p = cfg.insurers[k];
+          let pool: unknown;
+          try {
+            const v = await d.pools.view(k);
+            pool = { ...v, balanceUsdc: Number(v.balanceMicro) / 1e6, promisedUsdc: Number(v.reservedMicro) / 1e6 };
+          } catch (err) {
+            pool = { error: (err as Error).message };
+          }
+          return {
+            key: k,
+            name: p.name,
+            ens: p.ens,
+            style: p.style,
+            account: cfg.accounts[k].id,
+            accountLink: hashscan(cfg.network, 'account', cfg.accounts[k].id),
+            settings: { marginBps: p.marginBps, rCap: p.rCap, bandPct: p.bandPct, groups: p.groups, stopLinePct: p.stopLinePct, fraudCheck: p.fraudCheck },
+            pool,
+            paused: store.pausedUntil(k),
+            scorecard: ins.scorecard(),
+            recentQuotes: store.quotesOf(k, 20).map(({ buyerId: _private, ...q }) => q),
+          };
+        }),
+      );
+      return {
+        model: cfg.insurerModel,
+        insurers,
+        x402: store.x402Payments(30),
+        approvals: store.approvals(30),
+        topics: Object.fromEntries(Object.entries(cfg.topics).map(([k, t]) => [k, { id: t, link: hashscan(cfg.network, 'topic', t) }])),
+        contracts: { ready: !!(cfg.contracts.escrow && cfg.contracts.policyManager) },
+      };
+    }),
+  );
+
+  app.get(
+    '/traces/:agent/:id',
+    wrap((req) => {
+      const agent = parse(z.enum(INSURERS), req.params.agent);
+      const t = store.trace(agent, id(req));
+      if (!t) throw new HttpError(404, 'NOT_FOUND');
+      return t;
+    }),
+  );
+
+  app.post(
+    '/approvals/:approvalId',
+    wrap(async (req) => {
+      const decision = parse(z.enum(['approve', 'reject']), req.body?.decision);
+      const a = store.approval(String(req.params.approvalId));
+      if (!a) throw new HttpError(404, 'NOT_FOUND');
+      if (a.status !== 'pending') throw new HttpError(409, 'ALREADY_DECIDED');
+      store.decideApproval(a.id, decision === 'approve' ? 'approved' : 'rejected');
+      if (decision === 'approve') {
+        const agent = parse(z.enum(INSURERS), a.agent);
+        const m = store.messages('requests', a.tradeId)[0];
+        if (m) {
+          void d.insurers[agent].onRequest(m.body as RequestMsg, { consensusAt: new Date(), seq: m.seq }, { approved: true });
+        }
+      }
+      return store.approval(a.id);
+    }),
+  );
+
+  app.get(
+    '/recovery/:id',
+    wrap((req) => {
+      const c = d.recovery.get(id(req));
+      if (!c) throw new HttpError(404, 'NOT_FOUND');
+      return c;
+    }),
+  );
+  // The seller re-checks the hold (one Reclaim verification); a lifted hold asks the seller's agent to repay.
+  app.post(
+    '/recovery/:id/recheck',
+    wrap((req) => step(d.recovery.recheck(id(req)))),
+  );
+  // Asks the seller's agent to repay again, after a lifted hold whose repayment failed.
+  app.post(
+    '/recovery/:id/repay',
+    wrap((req) => step(d.recovery.askRepay(id(req)))),
+  );
+  app.post(
+    '/recovery/:id/write-off',
+    wrap((req) => d.recovery.writeOff(id(req), parse(z.string().trim().min(1).max(80), req.body?.approvedBy))),
+  );
+
+  app.use((_req: Request, res: Response) => void res.status(404).json({ error: { code: 'NOT_FOUND' } }));
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    if (err instanceof EvidenceError) return void res.status(502).json({ error: { code: `EVIDENCE_${err.code}`, message: err.message } });
+    if ((err as { type?: string }).type === 'entity.parse.failed') return void res.status(400).json({ error: { code: 'BAD_JSON' } });
+    res.status(500).json({ error: { code: 'INTERNAL', message: err.message } });
+  });
+  return app;
+}

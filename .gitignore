@@ -1,5 +1,7 @@
 # Office lock files
 ~$*
+# Local planning documents (this repo is public)
+*.docx
 # Local agent keys and env files, anywhere
 agents.local.json
 .env

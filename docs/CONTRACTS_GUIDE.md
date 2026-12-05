@@ -4,9 +4,11 @@ Everything about the live contracts in one place: addresses, accounts, how a tra
 send, and which secrets go to whom. If you're building an agent, start here.
 
 - **Status:** live on **Hedera testnet** (chain `296`) since **2026-12-04**. `npm run status`: all checks OK.
-- **Source and scripts:** [`packages/contracts`](../packages/contracts). Machine-readable copy of this page:
-  [`deployments/hedera-testnet.json`](../packages/contracts/deployments/hedera-testnet.json). ABIs:
-  [`deployments/abi/`](../packages/contracts/deployments/abi).
+- **These are the v1 contracts, replaced by v2 on 2026-12-05.** The v2 addresses and interface are in
+  [CONTRACTS_V2.md](CONTRACTS_V2.md). Build agents against v2.
+- **v1 files:** machine-readable copy of this page:
+  [`deployments/v1/hedera-testnet.json`](../packages/contracts/deployments/v1/hedera-testnet.json). ABIs:
+  [`deployments/v1/abi/`](../packages/contracts/deployments/v1/abi).
 - **How it was deployed, and how to redeploy:** [`packages/contracts/DEPLOY.md`](../packages/contracts/DEPLOY.md).
 
 ---
@@ -207,7 +209,7 @@ Attestation(string tradeId, string check, bool pass, bytes32 buyerId, bytes32 ut
 
 ## 6. Code for agents (ethers v6)
 
-Copy `deployments/hedera-testnet.json` and `deployments/abi/*.json` into your agent project.
+Copy `deployments/v1/hedera-testnet.json` and `deployments/v1/abi/*.json` into your agent project.
 
 ```ts
 import { Contract, JsonRpcProvider, Wallet } from 'ethers';

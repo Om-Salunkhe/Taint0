@@ -1,0 +1,285 @@
+// The buyer's agent. Fixed rules, no model. It starts the buyer's bank proof (`pass_sbi`), checks the signed result
+// itself, and posts the trade request and the pass's hash; after the buyer pays by UPI it starts the buyer's payment
+// proof (`upi_sent_sbi`) and posts the both-sides match when it lands. If the seller is still silent shortly before
+// the payment deadline, it calls Escrow.markPaymentStarted for more time. It never holds the buyer's money.
+
+import { randomBytes } from 'node:crypto';
+import type { Client } from '@hiero-ledger/sdk';
+import { ContractsNotReady, type Chain } from './chain.js';
+import type { Config } from './config.js';
+import { attestationHash, riskHash, verifyPass, verifyRisk, type Attestation, type EvidenceClient } from './evidence.js';
+import { submitMessage } from './hedera.js';
+import { evmWallet } from './keys.js';
+import { encode, type DecisionMsg, type EvidenceMsg, type RequestMsg } from './messages.js';
+import { postPaymentEvidence } from './seller.js';
+import type { Mirror } from './hedera.js';
+import type { Store } from './store.js';
+
+type Publish = (topicId: string, json: string) => Promise<{ sequence: number; transactionId: string }>;
+
+export interface BuyerTrade {
+  tradeId: string;
+  phase: 'proving' | 'proof_failed' | 'requested' | 'payment_proving' | 'paid';
+  amountInr: number;
+  amountMicroUsdc: string;
+  coverSeconds: number;
+  buyerName?: string;
+  seller: string;
+  passProof: { id: string; url: string; status: string; failed?: string[] };
+  paymentProof?: { id: string; url: string; status: string };
+  request?: RequestMsg;
+  /** When the agent calls markPaymentStarted if the seller is still silent (unix seconds); set once the buyer has paid. */
+  markAt?: number;
+  /** Set once markPaymentStarted went through. */
+  marked?: boolean;
+  notes: string[];
+}
+
+/** When to call markPaymentStarted: the lead time before the deadline, or now if that has passed but the deadline hasn't. */
+export function markPaymentStartedAt(payBy: number, leadMinutes: number, nowS: number): number | undefined {
+  if (nowS >= payBy) return undefined;
+  return Math.max(nowS, payBy - leadMinutes * 60);
+}
+
+export class Buyer {
+  private readonly markTimers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly d: {
+      cfg: Config;
+      store: Store;
+      evidence: EvidenceClient;
+      chain: Chain;
+      /** Looks up the seller's wallet, which the buyer's pass names. */
+      mirror: Mirror;
+      hedera: Client;
+      log: (line: string) => void;
+      /** Posts to a topic; defaults to a real Hedera submit with the buyer's client. Replaced only in tests. */
+      publish?: Publish;
+    },
+  ) {}
+
+  private publish(topicId: string, json: string) {
+    return this.d.publish ? this.d.publish(topicId, json) : submitMessage(this.d.hedera, topicId, json);
+  }
+
+  get(tradeId: string) {
+    return this.d.store.workflow<BuyerTrade>('buyer', tradeId);
+  }
+
+  private save(t: BuyerTrade) {
+    this.d.store.saveWorkflow('buyer', t.tradeId, t);
+  }
+
+  private note(t: BuyerTrade, line: string) {
+    t.notes.push(`${new Date().toISOString()} ${line}`);
+    this.d.log(`[buyer] ${t.tradeId} ${line}`);
+  }
+
+  /** Restarts markPaymentStarted timers after a restart. */
+  resume() {
+    for (const t of this.d.store.workflows<BuyerTrade>('buyer')) {
+      if (t.markAt && !t.marked && t.phase === 'payment_proving') this.scheduleMark(t.tradeId, t.markAt);
+    }
+  }
+
+  /** The buyer's wallet: the pass is bound to it, and the escrow pays the USDC to it. */
+  get wallet() {
+    return evmWallet(this.d.cfg.accounts.buyer.key).address;
+  }
+
+  /**
+   * Opens a trade: starts the bank proof, bound to the buyer's wallet and naming the seller's, and returns the page
+   * where the buyer signs in.
+   */
+  async startTrade(input: { amountInr: number; amountUsdc: number; coverHours: number; buyerName?: string; seller?: string }) {
+    const tradeId = `tz-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const seller = input.seller ?? this.d.cfg.accounts.seller.id;
+    const sellerWallet = await this.d.mirror.evmAddress(seller);
+    const p = await this.d.evidence.startProof(tradeId, {
+      check: 'pass_sbi',
+      amountInr: input.amountInr,
+      buyerWallet: this.wallet,
+      sellerWallet,
+      ...(input.buyerName ? { buyerName: input.buyerName } : {}),
+    });
+    const t: BuyerTrade = {
+      tradeId,
+      phase: 'proving',
+      amountInr: input.amountInr,
+      amountMicroUsdc: BigInt(Math.round(input.amountUsdc * 1_000_000)).toString(),
+      coverSeconds: Math.round(input.coverHours * 3600),
+      buyerName: input.buyerName,
+      seller,
+      passProof: { id: p.id, url: p.verificationUrl, status: p.status },
+      notes: [],
+    };
+    this.note(t, 'bank proof started; waiting for the buyer to sign in');
+    this.save(t);
+    void this.finishPass(tradeId).catch((err) => this.d.log(`[buyer] ${tradeId} bank proof failed: ${err.message}`));
+    return { tradeId, verificationUrl: p.verificationUrl };
+  }
+
+  /** Waits for the bank proof, checks it, then posts the request and the pass's hash. Exposed for tests. */
+  async finishPass(tradeId: string) {
+    const { evidence, cfg } = this.d;
+    const t = this.get(tradeId)!;
+    const p = await evidence.waitProof(t.passProof.id, 20 * 60_000);
+    t.passProof.status = p.status;
+    if (p.status !== 'success' || !p.pass) {
+      t.phase = 'proof_failed';
+      t.passProof.failed = p.rules?.filter((r) => r.kind === 'required' && !r.pass).map((r) => r.rule) ?? [p.error?.code ?? p.status];
+      this.note(t, `bank proof ${p.status}: ${t.passProof.failed.join('; ')}`);
+      return this.save(t);
+    }
+    // Check the signed result here before asking anyone to insure it.
+    const info = await evidence.attester();
+    const ev = await evidence.trade(tradeId);
+    const pass = verifyPass(info, tradeId, ev?.pass?.attestation);
+    if (!pass.ok) {
+      t.phase = 'proof_failed';
+      this.note(t, `bank proof rejected: ${pass.reason}`);
+      return this.save(t);
+    }
+    const risk = verifyRisk(info, tradeId, pass.value, ev?.pass?.riskFeatures);
+    if (!risk.ok) {
+      t.phase = 'proof_failed';
+      this.note(t, `risk numbers rejected: ${risk.reason}`);
+      return this.save(t);
+    }
+    const passHash = attestationHash(info, pass.value);
+    const req: RequestMsg = {
+      v: 1,
+      kind: 'request',
+      tradeId,
+      seller: t.seller,
+      amountPaise: String(Math.round(t.amountInr * 100)),
+      amountMicroUsdc: t.amountMicroUsdc,
+      coverSeconds: t.coverSeconds,
+      passHash,
+      ...(risk.value ? { riskHash: riskHash(info, risk.value) } : {}),
+      signals: {
+        salary: pass.value.statement.salary,
+        ageVerified: pass.value.statement.ageVerified,
+        ...(risk.value
+          ? {
+              risk: {
+                balanceMultiple: risk.value.statement.balanceMultiple,
+                burstSharePct: risk.value.statement.burstSharePct,
+                quietDays: risk.value.statement.quietDays,
+              },
+            }
+          : {}),
+      },
+      at: Math.floor(Date.now() / 1000),
+    };
+    const r = await this.publish(cfg.topics.requests, encode(req));
+    t.request = req;
+    t.phase = 'requested';
+    this.note(t, `request posted (requests #${r.sequence}); insurers have ${cfg.quoteWindowSeconds}s to quote`);
+    this.save(t);
+    // The pass on the evidence record, beside the payment, hold and recovery records: its hash, never its contents.
+    const passMsg: EvidenceMsg = { v: 1, kind: 'evidence', tradeId, evidence: 'pass', attestationHash: passHash, at: Math.floor(Date.now() / 1000) };
+    try {
+      const e = await this.publish(cfg.topics.evidence, encode(passMsg));
+      this.note(t, `pass record posted (evidence #${e.sequence})`);
+    } catch (err) {
+      this.note(t, `pass record not posted: ${(err as Error).message}`);
+    }
+    this.save(t);
+  }
+
+  /** After paying by UPI: starts the buyer's payment proof. Returns the page where the buyer signs in. */
+  async startPayment(tradeId: string, utr?: string) {
+    const t = this.get(tradeId);
+    if (!t) throw new Error('unknown trade');
+    if (t.phase !== 'requested' && t.phase !== 'payment_proving') throw new Error(`trade is ${t.phase}`);
+    const p = await this.d.evidence.startProof(tradeId, { check: 'upi_sent_sbi', amountInr: t.amountInr, ...(utr ? { utr } : {}) });
+    t.paymentProof = { id: p.id, url: p.verificationUrl, status: p.status };
+    t.phase = 'payment_proving';
+    this.note(t, 'payment proof started');
+    this.save(t);
+    void this.finishPayment(tradeId, p.id).catch((err) => this.d.log(`[buyer] ${tradeId} payment proof failed: ${err.message}`));
+    return { verificationUrl: p.verificationUrl, proofId: p.id };
+  }
+
+  /** The seller's decision for this trade, as posted on the decisions topic. */
+  private decision(tradeId: string): DecisionMsg | undefined {
+    return this.d.store.messages('decisions', tradeId)[0]?.body as DecisionMsg | undefined;
+  }
+
+  private async finishPayment(tradeId: string, proofId: string) {
+    const { cfg } = this.d;
+    const p = await this.d.evidence.waitProof(proofId, 20 * 60_000);
+    const t = this.get(tradeId)!;
+    t.paymentProof = { ...t.paymentProof!, status: p.status };
+    if (p.status !== 'success' || !p.pass) {
+      this.note(t, `payment proof ${p.status}${p.rules ? `: ${p.rules.filter((r) => r.kind === 'required' && !r.pass).map((r) => r.rule).join('; ')}` : ''}`);
+      t.phase = 'requested';
+      return this.save(t);
+    }
+    // The buyer has proven paying. If the seller's side is still missing near the deadline, ask for more time.
+    const payBy = this.decision(tradeId)?.payBy;
+    const nowS = Math.floor(Date.now() / 1000);
+    const markAt = payBy ? markPaymentStartedAt(payBy, cfg.escrow.markPaymentStartedLeadMinutes, nowS) : undefined;
+    if (markAt) {
+      t.markAt = markAt;
+      this.scheduleMark(tradeId, markAt);
+    } else if (payBy) {
+      this.note(t, 'the payment deadline has passed; too late to mark payment started');
+    }
+    this.save(t);
+    // Wait for the match until the deadline plus the extension, at least the default 30 minutes.
+    const waitMs = payBy ? Math.max(30 * 60_000, (payBy + cfg.escrow.markPaymentStartedExtensionMinutes * 60) * 1000 - Date.now()) : undefined;
+    const outcome = await postPaymentEvidence({ ...this.d, publish: (topic, json) => this.publish(topic, json) }, 'buyer', tradeId, this.d.log, waitMs);
+    clearTimeout(this.markTimers.get(tradeId));
+    const after = this.get(tradeId)!;
+    after.phase = outcome.status === 'matched' ? 'paid' : 'requested';
+    this.note(
+      after,
+      outcome.status === 'matched'
+        ? 'payment matched on both sides'
+        : outcome.status === 'mismatch'
+          ? `payment didn't match: ${outcome.failed.join('; ') || 'see the evidence service'}`
+          : 'payment not matched yet',
+    );
+    if (outcome.status === 'mismatch') await this.refund(after, outcome.attestation);
+    this.save(after);
+  }
+
+  /** A signed payment mismatch: the buyer returns the escrowed USDC to the seller, which cancels the policy. */
+  private async refund(t: BuyerTrade, payment: Attestation) {
+    try {
+      const tx = await this.d.chain.refundOnMismatch(t.tradeId, payment);
+      this.note(t, `escrow refunded to the seller (${tx})`);
+    } catch (err) {
+      this.note(t, err instanceof ContractsNotReady ? err.message : `refundOnMismatch failed: ${(err as Error).message}`);
+    }
+  }
+
+  private scheduleMark(tradeId: string, atS: number) {
+    clearTimeout(this.markTimers.get(tradeId));
+    const timer = setTimeout(
+      () => void this.markIfSellerSilent(tradeId).catch((err) => this.d.log(`[buyer] ${tradeId} markPaymentStarted failed: ${err.message}`)),
+      Math.max(0, atS * 1000 - Date.now()),
+    );
+    timer.unref();
+    this.markTimers.set(tradeId, timer);
+  }
+
+  /** Calls Escrow.markPaymentStarted once, only while the buyer has paid and no payment match is on the topic yet. */
+  async markIfSellerSilent(tradeId: string) {
+    const t = this.get(tradeId);
+    if (!t || t.marked || t.phase !== 'payment_proving') return t;
+    if (this.d.store.messages('evidence', tradeId).some((m) => (m.body as EvidenceMsg).evidence === 'payment')) return t;
+    try {
+      const tx = await this.d.chain.markPaymentStarted(tradeId);
+      t.marked = true;
+      this.note(t, `seller still silent: payment marked started on Escrow (${tx}), ${this.d.cfg.escrow.markPaymentStartedExtensionMinutes} more minutes`);
+    } catch (err) {
+      this.note(t, err instanceof ContractsNotReady ? err.message : `markPaymentStarted failed: ${(err as Error).message}`);
+    }
+    this.save(t);
+    return t;
+  }
+}

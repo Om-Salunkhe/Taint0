@@ -12,5 +12,12 @@
         "start": "bun --filter @taintzero/web start",
         "web:start": "bun --filter @taintzero/web start",
         "start:web": "bun --filter @taintzero/web start",
+        "dev:evidence": "bun --filter @taintzero/evidence dev",
+        "dev:demo-bank": "bun --filter @taintzero/demo-bank dev",
+        "dev:agents": "bun --filter @taintzero/agents dev",
+        "setup:testnet": "bun --filter @taintzero/agents setup:testnet",
+        "trade": "bun --filter @taintzero/agents trade",
+        "test": "bun --filter @taintzero/evidence test && bun --filter @taintzero/demo-bank test && bun --filter @taintzero/agents test",
+        "typecheck": "bun --filter @taintzero/evidence typecheck && bun --filter @taintzero/demo-bank typecheck && bun --filter @taintzero/agents typecheck"
     }
 }

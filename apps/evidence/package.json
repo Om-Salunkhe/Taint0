@@ -1,0 +1,27 @@
+{
+  "name": "@taintzero/evidence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Taint Zero L0 evidence service: real SBI bank proofs via Reclaim, checked and signed as EIP-712 attestations.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "start": "tsx --env-file-if-exists=.env src/index.ts",
+    "test": "tsx test/attester.test.ts && tsx test/api.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@reclaimprotocol/client": "^0.2.9",
+    "ethers": "^6.17.0",
+    "fastify": "^5.12.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

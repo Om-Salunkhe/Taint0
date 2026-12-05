@@ -1,0 +1,145 @@
+{
+  "network": "hederaTestnet",
+  "chainId": 296,
+  "deployedAt": "2026-12-04T19:43:02.109Z",
+  "deployer": "0x2256220d2Dbd5cb27e452C34265d18A0A31f80d5",
+  "usdc": {
+    "address": "0x0000000000000000000000000000000000068cDa",
+    "tokenId": "0.0.429274",
+    "decimals": 6
+  },
+  "contracts": {
+    "AttestationVerifier": "0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B",
+    "PolicyManager": "0x955E0e78cc846dC7F115aEE9B6002dfea84A4A60",
+    "Escrow": "0x6372A17BC69A6B81aa1606B563E47964A5044c56",
+    "pools": {
+      "sentinel": "0xceB47957700D0c3167EFe3580E01B6c4dFa93553",
+      "vanguard": "0x9C1AE7fC178184cEE2D6708BeA831C9698E19342",
+      "alpha": "0x76D311EeE680Bce37EADc28C2ca2cf7d9D8d2ca1"
+    }
+  },
+  "roles": {
+    "owner": "0x2256220d2Dbd5cb27e452C34265d18A0A31f80d5",
+    "attester": "0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6",
+    "insurers": {
+      "sentinel": {
+        "address": "0x02b88D9EBFCf351B0504f0926da57507716876c3",
+        "ens": "sentinel.taintzero.eth",
+        "marginBps": 10
+      },
+      "vanguard": {
+        "address": "0x45690434f5ae1097182a9085302aae8BD77eb3D0",
+        "ens": "vanguard.taintzero.eth",
+        "marginBps": 20
+      },
+      "alpha": {
+        "address": "0x034f6bA5816Ff87C4Bd63E62767a6760A4B0695F",
+        "ens": "alpha.taintzero.eth",
+        "marginBps": 5
+      }
+    },
+    "recoveryAgent": "0x4a4cBed9c79a5828aa77C000440E8ac3D62Ca91a"
+  },
+  "settings": {
+    "pools": {
+      "sentinel": {
+        "maxTotalUsdc": "1000",
+        "maxPerTradeUsdc": "100",
+        "stopLinePct": 60
+      },
+      "vanguard": {
+        "maxTotalUsdc": "1000",
+        "maxPerTradeUsdc": "100",
+        "stopLinePct": 75
+      },
+      "alpha": {
+        "maxTotalUsdc": "1000",
+        "maxPerTradeUsdc": "100",
+        "stopLinePct": 85
+      }
+    },
+    "maxPaymentWindowSeconds": 7200,
+    "lockWindowSeconds": 1800,
+    "claimGraceSeconds": 259200,
+    "coverDurationSeconds": {
+      "min": 3600,
+      "max": 7776000
+    }
+  },
+  "eip712": {
+    "attester": {
+      "domain": {
+        "name": "TaintZero Attester",
+        "version": "1",
+        "chainId": 296,
+        "verifyingContract": "0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B"
+      },
+      "note": "Signed by the evidence service. Types: GET /v1/attester (types, walletPass.types, hold.types)."
+    },
+    "quote": {
+      "domain": {
+        "name": "TaintZero Quote",
+        "version": "1",
+        "chainId": 296,
+        "verifyingContract": "0x955E0e78cc846dC7F115aEE9B6002dfea84A4A60"
+      },
+      "types": {
+        "Quote": [
+          {
+            "name": "tradeId",
+            "type": "string"
+          },
+          {
+            "name": "insurer",
+            "type": "address"
+          },
+          {
+            "name": "seller",
+            "type": "address"
+          },
+          {
+            "name": "tradeMicroUsdc",
+            "type": "uint64"
+          },
+          {
+            "name": "tradePaise",
+            "type": "uint64"
+          },
+          {
+            "name": "expiresAt",
+            "type": "uint64"
+          },
+          {
+            "name": "offers",
+            "type": "Offer[]"
+          }
+        ],
+        "Offer": [
+          {
+            "name": "coverPct",
+            "type": "uint16"
+          },
+          {
+            "name": "feeBps",
+            "type": "uint32"
+          },
+          {
+            "name": "shareBps",
+            "type": "uint32"
+          },
+          {
+            "name": "startRateBps",
+            "type": "uint32"
+          }
+        ]
+      },
+      "primaryType": "Quote"
+    }
+  },
+  "abis": {
+    "AttestationVerifier": "deployments/abi/AttestationVerifier.json",
+    "InsurancePool": "deployments/abi/InsurancePool.json",
+    "PolicyManager": "deployments/abi/PolicyManager.json",
+    "Escrow": "deployments/abi/Escrow.json"
+  }
+}

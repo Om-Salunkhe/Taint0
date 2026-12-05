@@ -1,0 +1,11 @@
+/node_modules
+/artifacts
+/cache
+/types
+/coverage
+/ignition/deployments/chain-31337
+.env
+.env.*
+!.env.example
+/deployments/chain-*.json
+agents.local.json
