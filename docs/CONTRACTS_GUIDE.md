@@ -397,7 +397,7 @@ password.
 | --- | --- |
 | Verifier support for `HoldAttestation` | `claimHold` can't run on testnet yet (section 9). Claims and recovery are covered by the local tests. |
 | Agents on the deployed interface | `apps/agents` still calls the planned interface; section 9 lists the changes. |
-| HCS topics | Not created yet. `apps/agents/scripts/setup-testnet.ts` creates them. |
+| HCS topics | Created 2026-12-05: requests `0.0.11742929`, quotes `0.0.11742931`, decisions `0.0.11742934`, evidence `0.0.11742937` (see `apps/agents/README.md`). |
 | Seller wallet USDC | `0.0.11727232` needs faucet USDC (trade amount + premium) before the first trade. |
 | Reclaim quota | Each real `pass_sbi` / UPI proof uses one of about 6 verifications left this month. |
 | 24h reusable pass, ENS names, ERC-8004 identity | Later build steps. |

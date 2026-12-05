@@ -87,6 +87,12 @@ The model sees only signed numbers and the agent's own records, never a name, ac
 
 ## Set up (Hedera testnet)
 
+**The team's shared testnet is already set up:** the six agent accounts, the four topics (below) and contracts v2 are
+live, and `.env.example` holds their IDs and addresses. Copy it to `.env`, add the six agent keys you get privately
+from the team, and skip step 3. Never commit `.env`: this repo is public.
+
+For a fresh environment of your own:
+
 1. `bun install` at the repo root.
 2. Copy `.env.example` to `.env`. Put a funded testnet operator account (portal.hedera.com) in `HEDERA_OPERATOR_ID` /
    `HEDERA_OPERATOR_KEY`.
@@ -192,6 +198,16 @@ gas limit from `config/agents.json` (`gasLimits`), because Hedera can't estimate
   verifier).
 
 ## Topics (version 1, under 1 KB, hashes and numbers only)
+
+The shared testnet topics, created 2026-12-05. Only the six agents can post (submit key: any 1 of their 6 keys);
+the team's deployer account `0.0.11701457` is the admin.
+
+| Topic | ID | `.env` |
+| --- | --- | --- |
+| `taintzero-requests` | [`0.0.11742929`](https://hashscan.io/testnet/topic/0.0.11742929) | `TOPIC_REQUESTS` |
+| `taintzero-quotes` | [`0.0.11742931`](https://hashscan.io/testnet/topic/0.0.11742931) | `TOPIC_QUOTES` |
+| `taintzero-decisions` | [`0.0.11742934`](https://hashscan.io/testnet/topic/0.0.11742934) | `TOPIC_DECISIONS` |
+| `taintzero-evidence` | [`0.0.11742937`](https://hashscan.io/testnet/topic/0.0.11742937) | `TOPIC_EVIDENCE` |
 
 `taintzero-requests` (buyer), `taintzero-quotes` (insurers), `taintzero-decisions` (seller, with the payment
 deadline `payBy`), `taintzero-evidence` (buyer: pass, payment; seller: payment, hold with its `claimTx`; recovery:
