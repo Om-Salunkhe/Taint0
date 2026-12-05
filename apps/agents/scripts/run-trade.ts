@@ -69,11 +69,13 @@ try {
   await call('GET', '/health');
   // The seller sets the sale and the cover length; the cover level is the seller agent's rule (cheapest full cover).
   // The buyer gives only the name on their bank account.
-  const amountInr = Number((await rl.question('SELLER: trade amount in rupees (₹100–500 for the pilot): ')).trim());
-  const amountUsdc = Number((await rl.question('SELLER: USDC to sell for it: ')).trim());
-  const hours = (await rl.question('SELLER: cover length in hours (at least 1; Enter for 3): ')).trim();
+  // From bun run market (the seller already picked the buyer and the cover length), or asked here.
+  const preset = process.env.TRADE_PRESET ? (JSON.parse(process.env.TRADE_PRESET) as { amountInr: number; amountUsdc: number; coverHours: number; buyerName?: string }) : undefined;
+  const amountInr = preset?.amountInr ?? Number((await rl.question('SELLER: trade amount in rupees (₹100–500 for the pilot): ')).trim());
+  const amountUsdc = preset?.amountUsdc ?? Number((await rl.question('SELLER: USDC to sell for it: ')).trim());
+  const hours = preset ? String(preset.coverHours) : (await rl.question('SELLER: cover length in hours (at least 1; Enter for 3): ')).trim();
   const coverHours = hours ? Number(hours) : 3;
-  const buyerName = (await rl.question('BUYER: your name as on the bank account (Enter to skip): ')).trim() || undefined;
+  const buyerName = preset ? preset.buyerName : (await rl.question('BUYER: your name as on the bank account (Enter to skip): ')).trim() || undefined;
 
   const start = await call<{ tradeId: string; verificationUrl: string; amountInr: number; amountUsdc: number; reduced: boolean }>('POST', '/trades', {
     amountInr,
