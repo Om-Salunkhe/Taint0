@@ -1,4 +1,4 @@
-# Render Blueprint: the evidence service and the agents. See docs/DEPLOYMENT.md.
+# Render Blueprint: the evidence service, the agents and Demo Bank. See docs/DEPLOYMENT.md.
 # Render dashboard → New → Blueprint → pick this repo. Render asks for every `sync: false` value once, when the
 # Blueprint is first created; paste them from your local .env files. Never put a secret in this file.
 # Public IDs and contract addresses below match the .env.example files and packages/contracts/deployments.
@@ -163,3 +163,28 @@ services:
         sync: false
       - key: SELLER_UPI_NAME
         sync: false
+
+  # Labelled test bank for hold proofs (claims). Reclaim's browser opens it, so it must be public.
+  - type: web
+    name: taintzero-demo-bank
+    runtime: node
+    plan: starter # free works too, but free has no disk: accounts and holds are lost when it sleeps or redeploys
+    region: oregon
+    branch: master
+    buildCommand: npm install -g bun && bun install --frozen-lockfile
+    startCommand: cd apps/demo-bank && npx tsx src/index.ts
+    healthCheckPath: /health
+    disk:
+      name: demo-bank-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DEMO_BANK_DATA_FILE
+        value: /var/data/demo-bank.json
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: STAFF_PASSWORD # the staff page (accounts, transactions, holds); unset turns it off
+        sync: false
+      # PORT is set by Render.

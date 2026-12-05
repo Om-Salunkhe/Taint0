@@ -2,12 +2,12 @@
 #
 #   git tag render-v1 && git push origin render-v1
 #
-# A tag deploys the services whose code changed since the previous `render-*` tag (both, for the first tag), at the
+# A tag deploys the services whose code changed since the previous `render-*` tag (all, for the first tag), at the
 # tagged commit. The tagged commit must be on master. The Actions tab also has "Run workflow" to deploy by hand.
 #
 # The services are connected to Render as a public repository, so Render doesn't watch the repo itself. Each service's
 # Deploy Hook (Render → service → Settings → Deploy Hook) is stored as a repository secret:
-#   RENDER_DEPLOY_HOOK_AGENTS, RENDER_DEPLOY_HOOK_EVIDENCE
+#   RENDER_DEPLOY_HOOK_AGENTS, RENDER_DEPLOY_HOOK_EVIDENCE, RENDER_DEPLOY_HOOK_DEMO_BANK
 # A hook URL is a credential: anyone holding it can trigger a deploy. Keep it in secrets only.
 
 name: Deploy to Render
@@ -20,8 +20,8 @@ on:
       service:
         description: Service to deploy (latest commit on master)
         type: choice
-        options: [both, agents, evidence]
-        default: both
+        options: [all, agents, evidence, demo-bank]
+        default: all
 
 permissions:
   contents: read
@@ -36,6 +36,7 @@ jobs:
     outputs:
       agents: ${{ steps.pick.outputs.agents }}
       evidence: ${{ steps.pick.outputs.evidence }}
+      demo_bank: ${{ steps.pick.outputs.demo_bank }}
       ref: ${{ steps.pick.outputs.ref }}
     steps:
       - uses: actions/checkout@v4
@@ -50,8 +51,9 @@ jobs:
           if [ "$EVENT" = "workflow_dispatch" ]; then
             git fetch origin master
             echo "ref=$(git rev-parse origin/master)" >> "$GITHUB_OUTPUT"
-            [ "$SERVICE" = both ] || [ "$SERVICE" = agents ]   && echo "agents=true"   >> "$GITHUB_OUTPUT"
-            [ "$SERVICE" = both ] || [ "$SERVICE" = evidence ] && echo "evidence=true" >> "$GITHUB_OUTPUT"
+            [ "$SERVICE" = all ] || [ "$SERVICE" = agents ]    && echo "agents=true"    >> "$GITHUB_OUTPUT"
+            [ "$SERVICE" = all ] || [ "$SERVICE" = evidence ]  && echo "evidence=true"  >> "$GITHUB_OUTPUT"
+            [ "$SERVICE" = all ] || [ "$SERVICE" = demo-bank ] && echo "demo_bank=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -66,8 +68,8 @@ jobs:
           # The previous render-* tag before this one, by commit order.
           prev=$(git describe --tags --abbrev=0 --match 'render-*' "$sha^" 2>/dev/null || true)
           if [ -z "$prev" ]; then
-            echo "First render tag: deploying both services."
-            echo "agents=true" >> "$GITHUB_OUTPUT"; echo "evidence=true" >> "$GITHUB_OUTPUT"
+            echo "First render tag: deploying every service."
+            echo "agents=true" >> "$GITHUB_OUTPUT"; echo "evidence=true" >> "$GITHUB_OUTPUT"; echo "demo_bank=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Changes since $prev:"
@@ -77,6 +79,7 @@ jobs:
           # The agents import @taintzero/evidence, so evidence changes redeploy them too.
           echo "$files" | grep -qE "^apps/(agents|evidence)/|$shared" && echo "agents=true"   >> "$GITHUB_OUTPUT"
           echo "$files" | grep -qE "^apps/evidence/|$shared"          && echo "evidence=true" >> "$GITHUB_OUTPUT"
+          echo "$files" | grep -qE "^apps/demo-bank/|$shared"         && echo "demo_bank=true" >> "$GITHUB_OUTPUT"
           true
 
   deploy-evidence:
@@ -103,4 +106,17 @@ jobs:
           REF: ${{ needs.changes.outputs.ref }}
         run: |
           [ -n "$HOOK" ] || { echo "::error::RENDER_DEPLOY_HOOK_AGENTS is not set"; exit 1; }
+          curl -fsS -X POST --get --data-urlencode "ref=$REF" "$HOOK" > /dev/null && echo "Deploy of $REF started"
+
+  deploy-demo-bank:
+    needs: changes
+    if: needs.changes.outputs.demo_bank == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy (demo bank)
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_DEMO_BANK }}
+          REF: ${{ needs.changes.outputs.ref }}
+        run: |
+          [ -n "$HOOK" ] || { echo "::error::RENDER_DEPLOY_HOOK_DEMO_BANK is not set"; exit 1; }
           curl -fsS -X POST --get --data-urlencode "ref=$REF" "$HOOK" > /dev/null && echo "Deploy of $REF started"

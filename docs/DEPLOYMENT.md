@@ -27,7 +27,7 @@ Deploy in this order: evidence → demo bank → agents → web. Each step needs
 
 ## Render: the Blueprint
 
-`render.yaml` at the repo root defines the evidence service and the agents, with their disks, health checks and every
+`render.yaml` at the repo root defines the evidence service, the agents and Demo Bank, with their disks, health checks and every
 public setting. In the Render dashboard: **New → Blueprint → this repo**. Render then asks once for each secret
 (`sync: false`); paste them from your local `.env` files. After the first deploy:
 
@@ -36,8 +36,7 @@ public setting. In the Render dashboard: **New → Blueprint → this repo**. Re
 2. Copy the agents' generated `API_TOKEN` to Vercel as `AGENTS_API_TOKEN`.
 3. Create the Reclaim callback subscription for `https://<evidence>/reclaim/callback`.
 
-Demo Bank isn't in the Blueprint. Add it by hand (step 2 below) if you demo claims. The sections below describe the
-same settings, for setting a service up by hand.
+The sections below describe the same settings, for setting a service up by hand.
 
 ## Render: shared settings
 
