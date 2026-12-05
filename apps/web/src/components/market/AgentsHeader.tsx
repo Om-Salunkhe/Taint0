@@ -2,14 +2,15 @@
 
 import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import type { FirmPoolHealth } from "@taintzero/types";
+import type { AgentsTotals } from "@taintzero/types";
 import { AnimatedNumber } from "@/components/shared/AnimatedNumber";
 
 interface AgentsHeaderProps {
-  poolHealth: FirmPoolHealth;
+  totals: AgentsTotals;
+  contractsReady: boolean;
 }
 
-export function AgentsHeader({ poolHealth }: AgentsHeaderProps) {
+export function AgentsHeader({ totals, contractsReady }: AgentsHeaderProps) {
   const reduceMotion = useReducedMotion();
 
   return (
@@ -21,24 +22,43 @@ export function AgentsHeader({ poolHealth }: AgentsHeaderProps) {
     >
       <div>
         <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
-          Firm Console
+          Insurer Console
         </h1>
         <p className="text-muted mt-1 text-sm font-light">
-          Shared underwriting balance sheet, Bloxchain human co-sign queue, and
-          live agent decision log
+          Three insurer agents, their pools on Hedera, the trades waiting for a
+          person&apos;s approval, and every quote they posted
         </p>
+        {!contractsReady && (
+          <p className="text-warning-light mt-2 text-xs">
+            Waiting for contracts: the agents have no contract addresses set, so
+            no policy can be created yet.
+          </p>
+        )}
       </div>
 
       <div className="border-tint/[0.08] bg-tint/[0.02] divide-tint/[0.08] grid grid-cols-2 divide-x divide-y self-start rounded-xl border sm:flex sm:divide-y-0 lg:self-auto">
         <div className="px-3.5 py-2 font-mono">
           <span className="text-muted block text-[10px] tracking-wider uppercase">
-            Shared Pool
+            Pools (3)
           </span>
           <span className="text-foreground text-sm font-semibold tabular-nums">
             <AnimatedNumber
-              value={Number((poolHealth.sharedPoolInr / 100000).toFixed(1))}
-              prefix="₹"
-              suffix="L"
+              value={totals.balanceUsdc}
+              suffix=" USDC"
+              decimals={2}
+              duration={1}
+            />
+          </span>
+        </div>
+
+        <div className="px-3.5 py-2 font-mono">
+          <span className="text-muted block text-[10px] tracking-wider uppercase">
+            Cover promised
+          </span>
+          <span className="text-foreground text-sm font-semibold tabular-nums">
+            <AnimatedNumber
+              value={totals.utilizationPct}
+              suffix="%"
               decimals={1}
               duration={1}
             />
@@ -47,39 +67,26 @@ export function AgentsHeader({ poolHealth }: AgentsHeaderProps) {
 
         <div className="px-3.5 py-2 font-mono">
           <span className="text-muted block text-[10px] tracking-wider uppercase">
-            Utilization (U)
-          </span>
-          <span className="text-foreground text-sm font-semibold tabular-nums">
-            <AnimatedNumber
-              value={poolHealth.utilizationPct}
-              suffix={`% / ${poolHealth.maxUtilizationPct}% cap`}
-              duration={1}
-            />
-          </span>
-        </div>
-
-        <div className="px-3.5 py-2 font-mono">
-          <span className="text-muted block text-[10px] tracking-wider uppercase">
-            Pending Reviews
+            Pending approvals
           </span>
           <span
             className={`text-sm font-semibold tabular-nums ${
-              poolHealth.pendingReviews > 0
+              totals.pendingApprovals > 0
                 ? "text-warning-light"
                 : "text-success-light"
             }`}
           >
-            <AnimatedNumber value={poolHealth.pendingReviews} duration={0.8} />
+            <AnimatedNumber value={totals.pendingApprovals} duration={0.8} />
           </span>
         </div>
 
         <div className="px-3.5 py-2 font-mono">
           <span className="text-muted block text-[10px] tracking-wider uppercase">
-            24h x402 Spend
+            x402 paid (last 30)
           </span>
           <span className="text-brand-muted text-sm font-semibold tabular-nums">
             <AnimatedNumber
-              value={poolHealth.x402Spend24hUsd}
+              value={totals.x402SpentUsdc}
               prefix="$"
               decimals={2}
               duration={1}

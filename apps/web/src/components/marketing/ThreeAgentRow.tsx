@@ -2,14 +2,26 @@
 
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { getAgent3DModel } from "@/lib/agents/models";
-import { useFirmOverview } from "@/lib/queries/firm";
+import type { InsurerView } from "@taintzero/types";
+import { getInsurer3DModel } from "@/lib/agents/models";
+import { useAgentsDashboard } from "@/lib/queries/agents";
+import { Skeleton } from "@taintzero/ui";
+import { InlineError } from "@/components/shared/QueryErrors";
+
+/** One line on how an insurer prices, from its served settings. */
+function summary(i: InsurerView): string {
+  const s = i.settings;
+  const groups = s.groups.join(", ");
+  const data =
+    s.fraudCheck === "sell" ? "It sells its own fraud check to the others." : s.fraudCheck === "buy" ? "It buys a fraud check over x402 when no salary is shown." : "It uses no outside data.";
+  return `A ${i.style} insurer: covers risk groups ${groups}, lets its model move a price ±${s.bandPct}%, and stops quoting at ${s.stopLinePct}% pool use. ${data}`;
+}
 
 export function ThreeAgentRow() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
-  const { data: firm } = useFirmOverview();
-  const departments = firm?.departments ?? [];
+  const { data, isLoading, isError, error, refetch, isFetching } = useAgentsDashboard();
+  const insurers = data?.insurers ?? [];
 
   useEffect(() => {
     setIsMounted(true);
@@ -30,22 +42,37 @@ export function ThreeAgentRow() {
           className="text-center"
         >
           <h2 className="text-foreground text-3xl font-light tracking-tight sm:text-4xl">
-            One underwriting firm. Three separated powers.
+            Three insurers compete for every trade.
           </h2>
 
           <p className="text-muted mx-auto mt-3 max-w-xl text-sm leading-relaxed font-light">
-            Instead of bots undercutting their own balance sheet, three
-            specialized departments govern one shared pool under on-chain
-            Bloxchain guardrails.
+            Each runs its own pool and its own view of risk, and posts a signed
+            price for every trade. Code checks every offer before it is signed;
+            the contracts enforce the limits.
           </p>
         </motion.div>
 
+        {!data && isError && (
+          <InlineError
+            className="mx-auto mt-12 max-w-xl"
+            message={`The insurers' live settings couldn't be loaded: ${error.message}`}
+            onRetry={() => void refetch()}
+            busy={isFetching}
+          />
+        )}
         <div className="mt-20 grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-8">
-          {departments.map((dept, index) => {
+          {isLoading &&
+            [0, 1, 2].map((i) => (
+              <div key={i} className="flex flex-col">
+                <Skeleton className="h-64 w-full rounded-2xl" />
+                <Skeleton className="mt-4 h-5 w-40 rounded" />
+                <Skeleton className="mt-2 h-10 w-full rounded" />
+              </div>
+            ))}
+          {insurers.map((dept, index) => {
             const isSelected = selectedAgent === dept.ens;
-            const { Component: AgentComponent, color } = getAgent3DModel(
-              dept.ens,
-              index,
+            const { Component: AgentComponent, color } = getInsurer3DModel(
+              dept.key,
             );
 
             return (
@@ -88,7 +115,7 @@ export function ThreeAgentRow() {
                 </div>
 
                 <p className="text-muted mt-2 text-xs leading-relaxed font-light">
-                  {dept.summary}
+                  {summary(dept)}
                 </p>
               </motion.div>
             );

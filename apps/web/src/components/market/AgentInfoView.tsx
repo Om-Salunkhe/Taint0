@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
   motion,
@@ -10,27 +10,17 @@ import {
   useTransform,
   type MotionValue,
 } from "framer-motion";
-import {
-  ArrowRight,
-  Calculator,
-  CheckCircle2,
-  Layers,
-  Lock,
-  ShieldCheck,
-  XCircle,
-} from "lucide-react";
-import { Link, MorphingAgentBlock, Tag } from "@taintzero/ui";
-import type { FirmDepartmentInfo } from "@taintzero/types";
-import { CopyField } from "@/components/shared/CopyField";
-import { ExplorerLink } from "@/components/shared/ExplorerLink";
-import {
-  getUnderwriterAgentColor,
-  getUnderwriterAgentKey,
-} from "@/lib/agents/models";
-import { useFirmOverview } from "@/lib/queries/firm";
+import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
+import { Link, MorphingAgentBlock, Tag, type UnderwriterAgentKey } from "@taintzero/ui";
+import type { InsurerView, TradeConfig } from "@taintzero/types";
+import { bpsPct, formatInr } from "@/components/trade/create/formParts";
+import { getModelKey, getModelColor } from "@/lib/agents/models";
 import { useAgentsDashboard } from "@/lib/queries/agents";
+import { useTradeConfig } from "@/lib/queries/config";
+import { InlineError } from "@/components/shared/QueryErrors";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+
 
 function Reveal({
   children,
@@ -219,406 +209,279 @@ function CheckList({
   );
 }
 
-function DepartmentSection({
-  index,
-  total,
-  dept,
-  color,
-  onActive,
-}: {
-  index: number;
-  total: number;
-  dept: FirmDepartmentInfo;
-  color: string;
-  onActive: () => void;
-}) {
+
+// ---------------------------------------------------------------- the six agents
+
+interface AgentProfile {
+  id: string;
+  name: string;
+  /** What it is, in a tag. */
+  role: string;
+  tag: "brand" | "success" | "warning";
+  model: UnderwriterAgentKey;
+  bio: string;
+  stats: { label: string; value: string; hint: string; bar?: number }[];
+  does: string[];
+  cannot: string[];
+}
+
+const FRAUD_CHECK: Record<InsurerView["settings"]["fraudCheck"], string> = {
+  sell: "Runs its own fraud check and sells it to the other insurers over x402.",
+  buy: "Buys a fraud check over x402 when the buyer shows no salary.",
+  none: "Uses no outside data: only the buyer's proven bank facts.",
+};
+
+function insurerProfile(i: InsurerView): AgentProfile {
+  const s = i.settings;
+  return {
+    id: i.key,
+    name: i.name,
+    role: `${i.style} insurer`,
+    tag: "brand",
+    model: getModelKey(i.key),
+    bio: `${i.name} prices every trade request from the buyer's proven bank facts. A formula sets the price; its model may move it inside a band; code checks the offer before it is signed and posted to the quotes topic.`,
+    stats: [
+      { label: "Risk groups it covers", value: s.groups.join(" · "), hint: "Groups come from the buyer's bank proof." },
+      { label: "Model's price band", value: `±${s.bandPct}%`, hint: "How far the model may move the formula price." },
+      {
+        label: "Stops quoting at",
+        value: `${s.stopLinePct}%`,
+        hint: i.pool ? `of its pool promised; now ${i.pool.utilizationPct}%` : "of its pool promised",
+        bar: i.pool?.utilizationPct,
+      },
+    ],
+    does: [
+      "Quotes a fee, a share and a buyer lock for each cover level",
+      "Signs its offer (EIP-712) so the seller's agent can use it on-chain",
+      FRAUD_CHECK[s.fraudCheck],
+      "Asks a person first for trades above its approval size",
+    ],
+    cannot: [
+      `Price below its margin (${bpsPct(s.marginBps)}) or outside its band`,
+      "Quote once its pool is past the stop line",
+      "Move pool money: payouts happen only through PolicyManager.claim",
+    ],
+  };
+}
+
+function otherProfiles(config?: TradeConfig): AgentProfile[] {
+  const seller = config?.seller;
+  const rec = config?.recovery;
+  return [
+    {
+      id: "buyer",
+      name: "Buyer's agent",
+      role: "proves the buyer",
+      tag: "success",
+      model: "actuary",
+      bio: "It opens the trade request after the buyer proves their bank account on Reclaim. Only rounded numbers and hashes reach the topics; the evidence service keeps the raw values.",
+      stats: [
+        {
+          label: "Quote window",
+          value: config ? `${config.quoteWindowSeconds} s` : "—",
+          hint: "How long insurers have to quote a request.",
+        },
+      ],
+      does: ["Starts the bank proof and posts the trade request", "Proves the UPI payment from the buyer's netbanking"],
+      cannot: ["Share the buyer's balance, account number or UPI ID", "Release the USDC: Escrow does that when both proofs match"],
+    },
+    {
+      id: "seller",
+      name: "Seller's agent",
+      role: "buys cover",
+      tag: "success",
+      model: "treasury",
+      bio: "It reads the signed quotes, takes the cheapest valid offers inside the seller's rules, creates the policy and locks the USDC in Escrow. It proves the payment arrived and reports a bank hold as a claim.",
+      stats: seller
+        ? [
+            { label: "Most it pays in fees", value: bpsPct(seller.maxFeeBps), hint: "of the trade, across all insurers." },
+            { label: "Preferred cover", value: `${seller.preferredCoverPct}%`, hint: `Falls back to ${seller.fallbackCoverPct}% when that costs too much.` },
+            { label: "Asks you above", value: formatInr(seller.approvalAboveInr), hint: "Bigger trades wait for your approval." },
+          ]
+        : [],
+      does: ["Chooses cover and creates the policy on PolicyManager", "Locks the USDC in Escrow", "Proves the receipt and claims a proven hold"],
+      cannot: ["Insure while it owes a past claim", "Pay more in fees than the seller's cap"],
+    },
+    {
+      id: "recovery",
+      name: "Recovery agent",
+      role: "after a claim",
+      tag: "warning",
+      model: "recovery",
+      bio: "After a claim it drafts the letter to the bank from the evidence pack, re-checks the hold on a schedule and collects the repayment when the money is released.",
+      stats: rec
+        ? [
+            { label: "Bank reply window", value: `${rec.replyWindowDays} days`, hint: "The letter asks the bank to answer within this." },
+            { label: "Re-checks the hold on", value: rec.reminderDays.map((d) => `day ${d}`).join(", "), hint: "Each is a new hold proof." },
+          ]
+        : [],
+      does: ["Drafts the letter to the bank", "Re-checks the hold and collects the repayment", "Proposes a write-off a team member approved"],
+      cannot: ["Write off a debt alone: the contract owner confirms it"],
+    },
+  ];
+}
+
+function AgentSection({ index, total, agent, onActive }: { index: number; total: number; agent: AgentProfile; onActive: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const crossingCenter = useInView(ref, { margin: "-50% 0px -50% 0px" });
+  const color = getModelColor(agent.model);
 
   useEffect(() => {
     if (crossingCenter) onActive();
   }, [crossingCenter, onActive]);
 
   return (
-    <article
-      ref={ref}
-      className={`flex min-h-[90vh] min-w-0 flex-col justify-center gap-8 ${
-        index < total - 1 ? "pb-32" : ""
-      }`}
-    >
+    <article ref={ref} className={`flex min-h-[80vh] min-w-0 flex-col justify-center gap-8 ${index < total - 1 ? "pb-28" : ""}`}>
       <div className="space-y-5">
         <Reveal className="flex flex-wrap items-center gap-3">
-          <h3 className="text-foreground text-2xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">
-            {dept.name}
-          </h3>
-
-          <Tag variant={dept.tagVariant} size="md" dot>
-            {dept.roleTag}
+          <h3 className="text-foreground text-2xl font-semibold tracking-tight sm:text-4xl">{agent.name}</h3>
+          <Tag variant={agent.tag} size="md" dot>
+            {agent.role}
           </Tag>
         </Reveal>
-
-        <RevealWords
-          text={dept.strategyBio}
-          className="text-foreground max-w-xl text-lg leading-relaxed font-medium tracking-tight lg:text-[22px] lg:leading-[1.5]"
-        />
-
-        <Reveal className="flex flex-wrap items-center gap-2">
-          <ExplorerLink type="ens" value={dept.ens} label={dept.ens} />
-          <CopyField value={dept.address} label="ID" />
-        </Reveal>
+        <RevealWords text={agent.bio} className="text-foreground-secondary max-w-2xl text-lg leading-relaxed font-light" />
       </div>
-
-      <div className="grid grid-cols-2 gap-x-8 gap-y-8">
-        {dept.stats.map((stat) => (
-          <Stat
-            key={stat.label}
-            accent={color}
-            label={stat.label}
-            value={stat.value}
-            bar={stat.bar}
-            hint={stat.hint}
-          />
-        ))}
-      </div>
-
-      {dept.formulaNote && (
-        <Reveal className="border-line bg-surface-inset space-y-4 rounded-xl border p-5">
-          <div className="flex items-center gap-2.5">
-            <Calculator className="h-4 w-4 shrink-0" style={{ color }} />
-            <span className="text-muted text-xs font-medium tracking-wider uppercase">
-              Actuarial Pricing Formula
-            </span>
-          </div>
-          <p className="text-foreground font-mono text-sm font-semibold sm:text-base">
-            {dept.formulaNote.equation}
-          </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {dept.formulaNote.examples.map((ex) => (
-              <div
-                key={ex.label}
-                className="border-line bg-surface space-y-1.5 rounded-lg border p-3.5 text-xs"
-              >
-                <p className="text-foreground font-medium">{ex.label}</p>
-                <p className="text-muted font-mono text-[11px]">
-                  {ex.breakdown}
-                </p>
-                <p
-                  className={`font-mono font-semibold ${
-                    ex.tone === "success"
-                      ? "text-success-light"
-                      : "text-danger-light"
-                  }`}
-                >
-                  {ex.outcome}
-                </p>
-              </div>
-            ))}
-          </div>
-        </Reveal>
-      )}
-
-      {dept.canDo.length > 0 && (
-        <Group title="Authorized On-Chain" count={dept.canDo.length}>
-          <CheckList items={dept.canDo} tone="success" />
-        </Group>
-      )}
-
-      {dept.blockedOrCoSign.length > 0 && (
-        <Group
-          title="Blocked or Requires Co-Sign"
-          count={dept.blockedOrCoSign.length}
-        >
-          <CheckList items={dept.blockedOrCoSign} tone="danger" />
-        </Group>
-      )}
-
-      {dept.tools.length > 0 && (
-        <Group title="Tools" count={dept.tools.length}>
-          <Reveal className="flex flex-wrap gap-2">
-            {dept.tools.map((tool) => (
-              <span
-                key={tool}
-                className="border-line bg-surface-inset text-foreground-secondary rounded-lg border px-3 py-1.5 font-mono text-xs"
-              >
-                {tool}
-              </span>
-            ))}
-          </Reveal>
-        </Group>
-      )}
-
-      <Reveal className="border-line bg-surface-inset flex items-center gap-4 rounded-xl border p-4">
-        <div
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-          style={{
-            background: `color-mix(in srgb, ${color} 14%, transparent)`,
-            color,
-          }}
-        >
-          <Layers className="h-5 w-5" />
+      {agent.stats.length > 0 && (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+          {agent.stats.map((s) => (
+            <Stat key={s.label} label={s.label} value={s.value} hint={s.hint} bar={s.bar} accent={color} />
+          ))}
         </div>
-
-        <div className="min-w-0">
-          <p className="text-muted text-xs">Coordination &amp; x402 Role</p>
-          <p className="text-foreground mt-1 text-base leading-snug">
-            {dept.x402Role}
-          </p>
-        </div>
-      </Reveal>
+      )}
+      <Group title="Does" count={agent.does.length}>
+        <CheckList items={agent.does} tone="success" />
+      </Group>
+      <Group title="Can't" count={agent.cannot.length}>
+        <CheckList items={agent.cannot} tone="danger" />
+      </Group>
     </article>
   );
 }
 
-function FirmDepartmentScroller({
-  departments,
-}: {
-  departments: FirmDepartmentInfo[];
-}) {
+function AgentScroller({ agents }: { agents: AgentProfile[] }) {
   const reduceMotion = useReducedMotion();
   const [isMounted, setIsMounted] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  const items = departments.map((dept, i) => {
-    const agentKey = getUnderwriterAgentKey(dept.ens, i);
-    const color = getUnderwriterAgentColor(agentKey);
-    return { dept, agentKey, color };
-  });
-
-  const current = items[Math.min(activeIndex, items.length - 1)]!;
+  useEffect(() => setIsMounted(true), []);
+  const current = agents[Math.min(activeIndex, agents.length - 1)]!;
+  const setters = agents.map((_, i) => i);
+  const onActive = useCallback((i: number) => () => setActiveIndex(i), []);
 
   return (
-    <section className="space-y-6" aria-label="Underwriting firm departments">
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-10">
-        <div className="top-20 z-10 self-start md:sticky">
-          <div className="relative h-[320px] sm:h-[380px] lg:h-[420px]">
-            <div className="absolute inset-0 p-3 sm:p-5">
-              {isMounted ? (
-                <MorphingAgentBlock
-                  agentKey={current.agentKey}
-                  color={current.color}
-                  enableOrbit={true}
-                  showTooltip={false}
-                  reducedMotion={Boolean(reduceMotion)}
-                  className="h-full w-full"
-                  style={{ minHeight: "100%", height: "100%" }}
-                />
-              ) : (
-                <div className="h-full w-full" />
-              )}
-            </div>
-
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pt-12 pb-4 sm:px-5 sm:pb-5">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={`cap-${current.dept.id}`}
-                  initial={{ opacity: 0, y: reduceMotion ? 0 : 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: reduceMotion ? 0 : -6 }}
-                  transition={{ duration: 0.2 }}
-                  className="flex items-baseline justify-between gap-2"
-                >
-                  <p className="text-foreground text-sm font-semibold tracking-tight sm:text-base">
-                    {current.dept.name}
-                  </p>
-                  <span className="text-muted font-mono text-xs">
-                    {current.dept.ens}
-                  </span>
-                </motion.div>
-              </AnimatePresence>
-            </div>
+    <section aria-label="The agents" className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-10">
+      <div className="top-20 z-10 self-start md:sticky">
+        <div className="relative h-[320px] sm:h-[380px] lg:h-[420px]">
+          <div className="absolute inset-0 p-3 sm:p-5">
+            {isMounted ? (
+              <MorphingAgentBlock
+                agentKey={current.model}
+                color={getModelColor(current.model)}
+                enableOrbit
+                showTooltip={false}
+                reducedMotion={Boolean(reduceMotion)}
+                className="h-full w-full"
+                style={{ minHeight: "100%", height: "100%" }}
+              />
+            ) : (
+              <div className="h-full w-full" />
+            )}
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pt-12 pb-4 sm:px-5 sm:pb-5">
+            <AnimatePresence mode="wait">
+              <motion.p
+                key={current.id}
+                initial={{ opacity: 0, y: reduceMotion ? 0 : 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: reduceMotion ? 0 : -6 }}
+                transition={{ duration: 0.2 }}
+                className="text-foreground text-sm font-semibold sm:text-base"
+              >
+                {current.name}
+              </motion.p>
+            </AnimatePresence>
           </div>
         </div>
-
-        <div className="min-w-0">
-          {items.map((item, i) => (
-            <DepartmentSection
-              key={item.dept.id}
-              index={i}
-              total={items.length}
-              dept={item.dept}
-              color={item.color}
-              onActive={() => setActiveIndex(i)}
-            />
-          ))}
-        </div>
+      </div>
+      <div className="min-w-0">
+        {setters.map((i) => (
+          <AgentSection key={agents[i]!.id} index={i} total={agents.length} agent={agents[i]!} onActive={onActive(i)} />
+        ))}
       </div>
     </section>
   );
 }
 
+const FLOW = [
+  ["Bank check", "The buyer proves their bank account on Reclaim. The evidence service signs an attestation; only hashes and rounded numbers are posted."],
+  ["Quotes", "Sentinel, Vanguard and Alpha each post a signed offer per cover level, or refuse, on the quotes topic."],
+  ["Cover", "The seller's agent takes the cheapest valid offers, creates the policy on PolicyManager and locks the USDC in Escrow."],
+  ["Payment", "The buyer pays by UPI. Both sides prove it; Escrow releases the USDC when the proofs match."],
+  ["Claim", "If the seller's bank holds money over this payment, a hold proof makes the pools pay the cover. The payout is a debt, repaid if the bank releases the money."],
+] as const;
+
 export function AgentInfoView() {
-  const { data, isLoading, isError, refetch } = useAgentsDashboard();
-  const { data: firm } = useFirmOverview();
-  const matrix = firm?.guardrailMatrix;
-
-  if (isLoading) {
-    return (
-      <div className="text-muted flex min-h-[240px] items-center justify-center text-sm">
-        Loading agent architecture...
-      </div>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <div className="border-line bg-surface flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-xl border p-6 text-center">
-        <p className="text-foreground text-sm font-medium">
-          Unable to load agent dashboard.
-        </p>
-        <button
-          type="button"
-          onClick={() => void refetch()}
-          className="bg-tint/[0.06] text-foreground-secondary hover:bg-tint/[0.1] rounded-lg px-4 py-2 text-sm transition-colors"
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
+  // The page explains the design; live settings fill in when the agents are reachable.
+  const dashboardQuery = useAgentsDashboard();
+  const configQuery = useTradeConfig();
+  const dashboard = dashboardQuery.data;
+  const config = configQuery.data;
+  const failed = [
+    !dashboard && dashboardQuery.isError ? `the insurers (${dashboardQuery.error.message})` : null,
+    !config && configQuery.isError ? `the trade settings (${configQuery.error.message})` : null,
+  ].filter(Boolean);
+  const agents = [...(dashboard?.insurers ?? []).map(insurerProfile), ...otherProfiles(config)];
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.35 }}
-      className="min-w-0 space-y-16 pb-10"
-    >
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35 }} className="min-w-0 space-y-16 pb-10">
       <header className="border-tint/[0.06] flex flex-col justify-between gap-3 border-b pb-5 sm:flex-row sm:items-end">
         <div className="space-y-1.5">
-          <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
-            Agent Architecture
-          </h1>
-
+          <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">How the agents work</h1>
           <p className="text-muted max-w-xl text-sm font-light">
-            One balance sheet, separated powers: how Treasury, Actuary,
-            Recovery, and human co-signers govern every trade on-chain.
+            Six agents run every trade: three competing insurers, the buyer&apos;s and the seller&apos;s agents, and a recovery
+            agent. The contracts hold the money and enforce the limits.
           </p>
         </div>
-
         <Link
           href="/agents"
           animated={false}
           className="border-tint/[0.1] bg-tint/[0.03] text-foreground-secondary hover:bg-tint/[0.07] hover:text-foreground group inline-flex h-9 items-center gap-2 self-start rounded-xl border px-4 text-xs font-medium transition-colors sm:self-auto"
         >
-          <span>Open Firm Console</span>
+          <span>Open the insurer console</span>
           <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
         </Link>
       </header>
 
-      <FirmDepartmentScroller departments={firm?.departments ?? []} />
-
-      <section className="border-line space-y-6 border-t pt-12">
-        <div className="space-y-1.5">
-          <h2 className="text-foreground text-xl font-semibold tracking-tight sm:text-2xl">
-            Bloxchain Guardrails &amp; Review-Before-Settle
-          </h2>
-          <p className="text-muted max-w-2xl text-sm font-light">
-            Routine transactions settle autonomously within bounded risk
-            thresholds, while high-impact actions pause on-chain for human
-            co-signature.
-          </p>
-        </div>
-
-        {matrix && (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <div className="border-success/25 bg-surface space-y-4 rounded-2xl border p-6">
-              <div className="space-y-1">
-                <Tag variant="success" size="sm" dot>
-                  Auto-Settled
-                </Tag>
-                <h3 className="text-foreground pt-1 text-base font-semibold">
-                  {matrix.autonomous.title}
-                </h3>
-                <p className="text-muted text-xs leading-relaxed">
-                  {matrix.autonomous.description}
-                </p>
-              </div>
-              <ul className="space-y-2.5 text-xs">
-                {matrix.autonomous.rules.map((rule) => (
-                  <li key={rule} className="flex items-start gap-2.5">
-                    <CheckCircle2 className="text-success-light mt-0.5 h-4 w-4 shrink-0" />
-                    <span className="text-foreground-secondary leading-relaxed">
-                      {rule}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="border-warning/25 bg-surface space-y-4 rounded-2xl border p-6">
-              <div className="space-y-1">
-                <Tag variant="warning" size="sm" dot>
-                  Held for Co-Sign
-                </Tag>
-                <h3 className="text-foreground pt-1 text-base font-semibold">
-                  {matrix.reviewBeforeSettle.title}
-                </h3>
-                <p className="text-muted text-xs leading-relaxed">
-                  {matrix.reviewBeforeSettle.description}
-                </p>
-              </div>
-              <ul className="space-y-2.5 text-xs">
-                {matrix.reviewBeforeSettle.rules.map((rule) => (
-                  <li key={rule} className="flex items-start gap-2.5">
-                    <Lock className="text-warning-light mt-0.5 h-4 w-4 shrink-0" />
-                    <span className="text-foreground-secondary leading-relaxed">
-                      {rule}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
+      <section className="space-y-6">
+        <h2 className="text-foreground text-xl font-semibold tracking-tight sm:text-2xl">A trade, step by step</h2>
+        <ol className="grid grid-cols-1 gap-4 md:grid-cols-5">
+          {FLOW.map(([title, text], i) => (
+            <li key={title} className="border-tint/[0.08] bg-surface space-y-2 rounded-2xl border p-4">
+              <span className="text-brand-muted font-mono text-xs">0{i + 1}</span>
+              <h3 className="text-foreground text-sm font-semibold">{title}</h3>
+              <p className="text-muted text-xs leading-relaxed">{text}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
-      <section className="border-line space-y-6 border-t pt-12">
-        <div className="space-y-1.5">
-          <h2 className="text-foreground text-xl font-semibold tracking-tight sm:text-2xl">
-            Deterministic Verification &amp; Custody
-          </h2>
-          <p className="text-muted max-w-2xl text-sm font-light">
-            Underwriting decisions rely on cryptographic proofs rather than
-            trust or raw bank statements.
+      {failed.length > 0 ? (
+        <InlineError
+          message={`Live settings are missing below: couldn't load ${failed.join(" and ")}.`}
+          onRetry={() => {
+            if (!dashboard) void dashboardQuery.refetch();
+            if (!config) void configQuery.refetch();
+          }}
+          busy={dashboardQuery.isFetching || configQuery.isFetching}
+        />
+      ) : (
+        (dashboardQuery.isLoading || configQuery.isLoading) && (
+          <p className="text-muted flex items-center gap-2 text-sm">
+            <span className="bg-brand-muted h-1.5 w-1.5 animate-pulse rounded-full" />
+            Loading the agents&apos; live settings…
           </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="border-line bg-surface space-y-3 rounded-2xl border p-6">
-            <div className="text-brand-muted flex items-center gap-2 text-xs font-semibold">
-              <ShieldCheck className="h-4 w-4" />
-              <span>zkTLS Evidence Attester</span>
-            </div>
-            <h3 className="text-foreground text-base font-semibold">
-              Reclaim EIP-712 Bank Attestations
-            </h3>
-            <p className="text-muted text-xs leading-relaxed">
-              Buyers generate client-side TLS proofs verifying account age,
-              balance seasoning, salary credits, and 24-hour outflow velocity
-              without exposing raw account numbers or transaction history.
-            </p>
-          </div>
-
-          <div className="border-line bg-surface space-y-3 rounded-2xl border p-6">
-            <div className="text-brand-muted flex items-center gap-2 text-xs font-semibold">
-              <Lock className="h-4 w-4" />
-              <span>Smart Escrow Contract</span>
-            </div>
-            <h3 className="text-foreground text-base font-semibold">
-              Bounded Collateral &amp; 10% Risk Cap
-            </h3>
-            <p className="text-muted text-xs leading-relaxed">
-              Escrow locks Hedera HTS tokens until matching UPI settlement is
-              proven, enforces the 10.0% maximum premium cap on-chain, and
-              commits all underwriting receipts to Hedera Consensus Service.
-            </p>
-          </div>
-        </div>
-      </section>
+        )
+      )}
+      <AgentScroller agents={agents} />
     </motion.div>
   );
 }

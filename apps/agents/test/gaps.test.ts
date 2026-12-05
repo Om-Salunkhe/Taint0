@@ -1,6 +1,7 @@
 // The six features after contracts v3: the buyer's review, cleared buyers allowed back, lock-aware prices, trading with
 // a matched buyer's own wallet, the paid auto-match with notifications, and the letter for the seller's wallet only.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Client } from '@hiero-ledger/sdk';
 import { Wallet } from 'ethers';
@@ -174,5 +175,10 @@ const ok = await post({ signedAt: fresh, signature: await sellerKey.signMessage(
 assert.equal(ok.status, 200);
 assert.match(((await ok.json()) as { letter: string }).letter, /Branch Manager/);
 server.close();
+
+// The web app builds the same message for the wallet to sign.
+const web = fs.readFileSync(new URL('../../web/src/lib/letter.ts', import.meta.url), 'utf8');
+assert.ok(web.includes("`Taint Zero: show the dispute letter for trade ${tradeId}. Signed at ${signedAt}.`"), 'web letterMessage matches the agents');
+assert.equal(letterMessage('t', 's'), 'Taint Zero: show the dispute letter for trade t. Signed at s.');
 
 console.log('gaps: all checks passed');

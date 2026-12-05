@@ -1,58 +1,42 @@
 import { z } from "zod";
-import type { OrderLimits } from "@taintzero/types";
+import type { TradeConfig } from "@taintzero/types";
 
-const tokenSymbol = z.enum(["USDT", "USDC"]);
-
-const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
-/** Seller: enters crypto, picks cover + underwriter + premium source, gets paid by UPI. */
-function sellOrderSchema(limits: OrderLimits["sell"]) {
+/**
+ * Seller: sells USDC at their own rupee price, for a cover length, at a cover level or the agent's choice. Bounds come
+ * from the agents' settings (GET /config): the cover length from PolicyManager, the amounts from the agents API.
+ */
+export function buildSellSchema(config: TradeConfig) {
+  const { minHours, maxHours } = config.coverDuration;
+  const maxCover = maxHours ?? config.tradeLimits.maxCoverHours;
   return z.object({
-    side: z.literal("sell"),
-    tokenSymbol,
-    cryptoAmount: z.coerce
+    amountUsdc: z.coerce
       .number({ invalid_type_error: "Enter an amount" })
-      .min(limits.minCrypto, `Minimum sale is ${limits.minCrypto}`)
-      .max(
-        limits.maxCrypto,
-        `Maximum sale is ${limits.maxCrypto.toLocaleString("en-IN")}`,
-      ),
-    coverWindow: z.enum(["10m", "30d", "90d"]),
-    underwriter: z.enum(["sentinel", "vanguard", "alpha"]),
-    premiumSource: z.enum(["deduct", "separate"]),
-    upiId: z
-      .string()
-      .trim()
-      .min(3, "Enter a valid UPI ID")
-      .regex(
-        /^[\w.-]+@[\w.-]+$/,
-        "Enter a valid UPI ID (e.g. name@okhdfcbank)",
-      ),
+      .positive("Enter an amount")
+      .max(config.tradeLimits.maxAmountUsdc, `At most ${config.tradeLimits.maxAmountUsdc.toLocaleString("en-IN")} USDC`),
+    priceInr: z.coerce.number({ invalid_type_error: "Enter your price" }).positive("Enter your price per USDC"),
+    coverHours: z.coerce
+      .number({ invalid_type_error: "Enter the cover length" })
+      .min(minHours ?? 0, `The contracts need at least ${minHours ?? 0} hour${minHours === 1 ? "" : "s"} of cover`)
+      .max(maxCover, `At most ${maxCover} hours (${Math.round(maxCover / 24)} days)`),
+    /** "auto": the seller's agent picks the level by its rule. */
+    cover: z.union([z.literal("auto"), z.enum(config.coverLevels.map(String) as [string, ...string[]])]),
+    buyerName: z.string().trim().max(120).optional(),
   });
 }
 
-/** Buyer: enters fiat to spend. Cover terms and UPI belong to the seller they match with. */
-function buyOrderSchema(limits: OrderLimits["buy"]) {
+/** Buyer: lists how many rupees they want to spend and their price per USDC. */
+export function buildListingSchema(config: TradeConfig) {
   return z.object({
-    side: z.literal("buy"),
-    tokenSymbol,
-    fiatAmount: z.coerce
+    amountInr: z.coerce
       .number({ invalid_type_error: "Enter an amount" })
-      .min(limits.minInr, `Minimum trade is ${inr(limits.minInr)}`)
-      .max(limits.maxInr, `Maximum trade is ${inr(limits.maxInr)}`),
+      .positive("Enter an amount")
+      .max(config.tradeLimits.maxAmountInr, `At most ₹${config.tradeLimits.maxAmountInr.toLocaleString("en-IN")}`),
+    priceInr: z.coerce.number({ invalid_type_error: "Enter your price" }).positive("Enter your price per USDC"),
   });
 }
 
-/** Order form schema. Limits come from the API's trade config. */
-export function buildTradeOrderSchema(limits: OrderLimits) {
-  return z.discriminatedUnion("side", [
-    sellOrderSchema(limits.sell),
-    buyOrderSchema(limits.buy),
-  ]);
-}
+export type SellFormValues = z.infer<ReturnType<typeof buildSellSchema>>;
+export type ListingFormValues = z.infer<ReturnType<typeof buildListingSchema>>;
 
-export type SellOrderFormValues = z.infer<ReturnType<typeof sellOrderSchema>>;
-export type BuyOrderFormValues = z.infer<ReturnType<typeof buyOrderSchema>>;
-export type TradeOrderFormValues = z.infer<
-  ReturnType<typeof buildTradeOrderSchema>
->;
+/** Rupees the buyer pays for a sale, to the paisa. */
+export const saleInr = (amountUsdc: number, priceInr: number) => Math.round(amountUsdc * priceInr * 100) / 100;

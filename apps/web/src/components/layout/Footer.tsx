@@ -78,9 +78,9 @@ export function Footer() {
                 fearing for your bank account.
               </h2>
               <p className="text-muted mt-4 max-w-md text-sm leading-relaxed font-light">
-                Actuarial freeze cover and lien recovery for Indian P2P
-                settlement. Governed by multi-actor guardrails across Treasury,
-                Actuary, and Recovery.
+                Per-trade cover against bank holds for Indian P2P settlement.
+                Three AI insurers compete on price; contracts on Hedera hold
+                the money and enforce the limits.
               </p>
             </div>
 
@@ -125,7 +125,7 @@ export function Footer() {
           <div className="flex items-center gap-3 pt-8 pb-4">
             <BrandLogo className="h-5 w-auto object-contain opacity-80" />
             <span className="text-xs-plus text-muted font-light">
-              One governed underwriting firm for Indian P2P settlement
+              Bank-hold cover for Indian P2P settlement
             </span>
           </div>
         </div>

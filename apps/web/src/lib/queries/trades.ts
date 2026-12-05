@@ -1,161 +1,80 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  ClaimRecord,
-  CoverWindowOption,
-  MatchedBuyer,
-  PolicyRecord,
-  ProofRecord,
-  QuoteRecord,
-  TradeBuilderConfig,
-  TradeCoverTerms,
-  TradeRecord,
-} from "@taintzero/types";
+import type { CreateTradeInput, CreateTradeResponse, TradeDetail, TradeSummary } from "@taintzero/types";
+import { HttpError, getJson, getPage, lastEtag, newIdempotencyKey, poll, postJson } from "./http";
+import { AGENTS_DASHBOARD_KEY } from "./agents";
 
-export interface TradeDetailResponse {
-  trade: TradeRecord;
-  quotes: QuoteRecord[];
-  proof: ProofRecord;
-  muleProof: ProofRecord;
-  policy: PolicyRecord | null;
-  claim: ClaimRecord | null;
-  /** AI-matched, zkTLS-verified buyers. Only filled for open sell orders. */
-  matches: MatchedBuyer[];
-  protocolMeta: TradeBuilderConfig["protocolMeta"];
-}
-
-interface CreateTradeBase {
-  sellerId: string;
-  sellerName: string;
-  tokenSymbol: "USDT" | "USDC";
-  amountInr: number;
-  /** Crypto the buyer receives. */
-  amountCrypto: number;
-  rate: number;
-}
-
-export type CreateTradeInput =
-  | (CreateTradeBase & {
-      side: "sell";
-      coverWindow: CoverWindowOption;
-      upiId: string;
-      cover: TradeCoverTerms;
-    })
-  | (CreateTradeBase & { side: "buy"; buyerId: string });
-
-export interface TradeActionInput {
-  tradeId: string;
-  action:
-    | "submit_passport"
-    | "buy_cover"
-    | "simulate_upi"
-    | "release_escrow"
-    | "file_claim"
-    | "close_trade";
-  passportCode?: string;
-  holdId?: string;
-}
-
-async function readApiError(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = (await res.json()) as { error?: string };
-    return data.error ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-export function useTradesList(status = "all") {
-  return useQuery<{
-    trades: TradeRecord[];
-    policies: PolicyRecord[];
-    claims: ClaimRecord[];
-    total: number;
-  }>({
-    queryKey: ["trades", "list", status],
+/** Trades, newest first. The hub filters and counts on screen, so it asks for the largest page the API serves. */
+export function useTradesList() {
+  return useQuery<{ trades: TradeSummary[]; total: number }>({
+    queryKey: ["trades", "list"],
     queryFn: async () => {
-      const res = await fetch(
-        `/api/trades?status=${encodeURIComponent(status)}`,
-      );
-      if (!res.ok) {
-        throw new Error(await readApiError(res, "Failed to fetch trades"));
-      }
-      return (await res.json()) as {
-        trades: TradeRecord[];
-        policies: PolicyRecord[];
-        claims: ClaimRecord[];
-        total: number;
-      };
+      const { items, total } = await getPage<TradeSummary>("/api/trades?sort=-createdAt&limit=100", "Could not load the trades");
+      return { trades: items, total };
     },
+    refetchInterval: poll(10_000),
   });
 }
 
+const tradeUrl = (id: string) => `/api/trades/${encodeURIComponent(id)}`;
+
+/** Stages where an agent or a proof is working and the trade changes without the user: poll faster. */
+const BUSY = new Set(["bank_check", "quoting", "escrow", "payment", "hold"]);
+
 export function useTradeDetail(tradeId: string) {
-  return useQuery<TradeDetailResponse>({
+  return useQuery<TradeDetail>({
     queryKey: ["trade", tradeId],
-    queryFn: async () => {
-      const res = await fetch(`/api/trades?id=${encodeURIComponent(tradeId)}`);
-      if (!res.ok) {
-        throw new Error(
-          await readApiError(res, "Failed to fetch trade details"),
-        );
-      }
-      return (await res.json()) as TradeDetailResponse;
-    },
+    queryFn: () => getJson(tradeUrl(tradeId), "Could not load the trade"),
     enabled: Boolean(tradeId),
+    // Fast while an agent or a proof is working on it, slow once it waits on a person; stops if the trade doesn't exist.
+    refetchInterval: poll((q) => (q.state.data && !BUSY.has(q.state.data.stage) ? 15_000 : 3_000)),
   });
 }
 
 export function useCreateTrade() {
   const queryClient = useQueryClient();
-
-  return useMutation<TradeDetailResponse, Error, CreateTradeInput>({
-    mutationFn: async (input) => {
-      const res = await fetch("/api/trades", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        throw new Error(await readApiError(res, "Failed to create trade"));
-      }
-      return (await res.json()) as TradeDetailResponse;
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["trade", data.trade.id], data);
+  return useMutation<CreateTradeResponse, Error, CreateTradeInput>({
+    // One key per submit: if the answer is lost and the request is retried, the server won't open a second trade.
+    mutationFn: (input) => postJson("/api/trades", input, "Could not open the trade", { idempotencyKey: newIdempotencyKey() }),
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["trades", "list"] });
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }
 
-export function useTradeAction() {
-  const queryClient = useQueryClient();
+export type TradeActionInput =
+  | { action: "set_cover"; coverPct: number }
+  | { action: "approve_cover" | "requote" | "retry_claim" | "repay" | "recheck_hold" }
+  | { action: "buyer_payment" | "seller_payment"; utr?: string }
+  | { action: "report_hold"; utr: string }
+  | { action: "write_off"; approvedBy: string };
 
-  return useMutation<TradeDetailResponse, Error, TradeActionInput>({
-    mutationFn: async (input) => {
-      const res = await fetch("/api/trades", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        throw new Error(await readApiError(res, "Failed to update trade"));
-      }
-      return (await res.json()) as TradeDetailResponse;
+export interface TradeActionResult {
+  trade: TradeDetail;
+  /** The proof page to open, when the action started a proof. */
+  verificationUrl?: string;
+}
+
+export function useTradeAction(tradeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<TradeActionResult, Error, TradeActionInput>({
+    // If-Match: act only on the trade as shown (412 TRADE_CHANGED otherwise). One idempotency key per click.
+    mutationFn: (input) =>
+      postJson(`${tradeUrl(tradeId)}/actions`, input, "The step failed", {
+        idempotencyKey: newIdempotencyKey(),
+        ifMatch: lastEtag(tradeUrl(tradeId)),
+      }),
+    onError: (err) => {
+      // The trade moved on under the user: show them the new state.
+      if (err instanceof HttpError && err.status === 412) void queryClient.invalidateQueries({ queryKey: ["trade", tradeId] });
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(["trade", data.trade.id], data);
+      queryClient.setQueryData(["trade", tradeId], data.trade);
       void queryClient.invalidateQueries({ queryKey: ["trades", "list"] });
-      void queryClient.invalidateQueries({ queryKey: ["agents", "dashboard"] });
-    },
-    onError: (err, variables) => {
-      if (err.message.toLowerCase().includes("not found")) {
-        void queryClient.invalidateQueries({
-          queryKey: ["trade", variables.tradeId],
-        });
-        void queryClient.invalidateQueries({ queryKey: ["trades", "list"] });
-      }
+      void queryClient.invalidateQueries({ queryKey: AGENTS_DASHBOARD_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }

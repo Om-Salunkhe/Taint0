@@ -18,7 +18,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Firm", href: "/agents", icon: Bot },
+  { label: "Insurers", href: "/agents", icon: Bot },
   { label: "New Trade", href: "/new", icon: Plus },
   { label: "My Trades", href: "/trades", icon: BarChart3 },
   { label: "Pool", href: "/pool", icon: Landmark },
