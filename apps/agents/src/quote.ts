@@ -20,6 +20,7 @@ export const QUOTE_TYPES = {
     { name: 'feeBps', type: 'uint32' },
     { name: 'shareBps', type: 'uint32' },
     { name: 'startRateBps', type: 'uint32' },
+  { name: 'lockBps', type: 'uint16' },
   ],
 };
 
@@ -31,6 +32,8 @@ export interface OfferStatement {
   /** Largest share of this level's cover the insurer takes. */
   shareBps: number;
   startRateBps: number;
+  /** Part of the trade USDC kept back from the buyer at release, in basis points. */
+  lockBps: number;
 }
 
 export interface QuoteStatement {

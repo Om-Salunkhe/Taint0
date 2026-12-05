@@ -173,7 +173,23 @@
   },
   {
     "inputs": [],
+    "name": "NoBuyerLock",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "NoProposal",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "caller",
+        "type": "address"
+      }
+    ],
+    "name": "NotBuyerLock",
     "type": "error"
   },
   {
@@ -370,6 +386,19 @@
     "inputs": [
       {
         "indexed": true,
+        "internalType": "address",
+        "name": "buyerLock",
+        "type": "address"
+      }
+    ],
+    "name": "BuyerLockSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
         "internalType": "bytes32",
         "name": "key",
         "type": "bytes32"
@@ -457,6 +486,31 @@
     "inputs": [
       {
         "indexed": true,
+        "internalType": "bytes32",
+        "name": "key",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "pool",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "ForfeitPaid",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
         "internalType": "address",
         "name": "insurer",
         "type": "address"
@@ -519,6 +573,19 @@
       }
     ],
     "name": "MarginWithdrawn",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "maxLockBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "MaxLockBpsSet",
     "type": "event"
   },
   {
@@ -675,6 +742,25 @@
       }
     ],
     "name": "PolicyCreated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "key",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "lockBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "PolicyLockSet",
     "type": "event"
   },
   {
@@ -1016,6 +1102,38 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "key",
+        "type": "bytes32"
+      }
+    ],
+    "name": "buyerDebt",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "buyerLock",
+    "outputs": [
+      {
+        "internalType": "contract IBuyerLock",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "string",
         "name": "tradeId",
         "type": "string"
@@ -1093,6 +1211,11 @@
                     "internalType": "uint32",
                     "name": "startRateBps",
                     "type": "uint32"
+                  },
+                  {
+                    "internalType": "uint16",
+                    "name": "lockBps",
+                    "type": "uint16"
                   }
                 ],
                 "internalType": "struct PolicyManager.Offer[]",
@@ -1307,6 +1430,11 @@
                     "internalType": "uint32",
                     "name": "startRateBps",
                     "type": "uint32"
+                  },
+                  {
+                    "internalType": "uint16",
+                    "name": "lockBps",
+                    "type": "uint16"
                   }
                 ],
                 "internalType": "struct PolicyManager.Offer[]",
@@ -1818,6 +1946,11 @@
                 "internalType": "uint32",
                 "name": "startRateBps",
                 "type": "uint32"
+              },
+              {
+                "internalType": "uint16",
+                "name": "lockBps",
+                "type": "uint16"
               }
             ],
             "internalType": "struct PolicyManager.Offer[]",
@@ -1908,6 +2041,25 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "key",
+        "type": "bytes32"
+      }
+    ],
+    "name": "lockBpsOf",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "lockWindow",
     "outputs": [
@@ -1954,6 +2106,19 @@
   },
   {
     "inputs": [],
+    "name": "maxLockBps",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "minCoverDuration",
     "outputs": [
       {
@@ -1974,6 +2139,24 @@
       }
     ],
     "name": "onCancelled",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "key",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "onForfeit",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -2153,6 +2336,19 @@
     "inputs": [
       {
         "internalType": "address",
+        "name": "buyerLock_",
+        "type": "address"
+      }
+    ],
+    "name": "setBuyerLock",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "escrow_",
         "type": "address"
       }
@@ -2176,6 +2372,19 @@
       }
     ],
     "name": "setInsurerActive",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint16",
+        "name": "maxLockBps_",
+        "type": "uint16"
+      }
+    ],
+    "name": "setMaxLockBps",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

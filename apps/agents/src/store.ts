@@ -52,6 +52,7 @@ export interface QuoteOffer {
   feeBps: number;
   shareBps: number;
   startRateBps: number;
+  lockBps: number;
 }
 
 export interface QuoteRecord {

@@ -31,9 +31,9 @@ const quote: QuoteMsg = {
   decision: 'quote',
   group: 'A',
   offers: [
-    { coverPct: 80, feeBps: 33, shareBps: 10000, startRateBps: 32 },
-    { coverPct: 100, feeBps: 40, shareBps: 10000, startRateBps: 38 },
-    { coverPct: 150, feeBps: 46, shareBps: 10000, startRateBps: 45 },
+    { coverPct: 80, feeBps: 33, shareBps: 10000, startRateBps: 32, lockBps: 3000 },
+    { coverPct: 100, feeBps: 40, shareBps: 10000, startRateBps: 38, lockBps: 3000 },
+    { coverPct: 150, feeBps: 46, shareBps: 10000, startRateBps: 45, lockBps: 3000 },
   ],
   tradeMicroUsdc: '5600000',
   expiresAt: 1_800_000_000,

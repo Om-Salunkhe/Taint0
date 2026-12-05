@@ -119,6 +119,14 @@ bun run test       # offline: pricing, signatures, the model loop, the insurer a
 bun run typecheck
 ```
 
+## Contracts v3: the buyer lock
+
+The agents follow [docs/CONTRACTS_V3.md](../../docs/CONTRACTS_V3.md). Each offer signs a `lockBps` set by code from the
+buyer's risk group (`pricing.lockBpsByGroup`: safe 10%, balanced 20%, thin and mule 30%); the policy takes the highest.
+The buyer's agent releases an unused lock once the cover period and claim grace end, and withdraws anything credited to
+it (`BUYER_LOCK_ADDRESS`). Not built yet: the review's `openReview` / `proposeForfeit` with a team member's approval,
+insurers banning a buyer only on `Forfeited` (today any paid claim does), and pricing that counts the lock.
+
 ## Plan features
 
 Added for [docs/PLAN.md](../../docs/PLAN.md):

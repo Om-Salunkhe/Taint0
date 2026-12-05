@@ -243,7 +243,7 @@ export class Seller {
           tradeMicroUsdc: q.tradeMicroUsdc,
           tradePaise: t.request.amountPaise,
           expiresAt: q.expiresAt,
-          offers: q.offers.map((o) => ({ coverPct: o.coverPct, feeBps: o.feeBps, shareBps: o.shareBps, startRateBps: o.startRateBps })),
+          offers: q.offers.map((o) => ({ coverPct: o.coverPct, feeBps: o.feeBps, shareBps: o.shareBps, startRateBps: o.startRateBps, lockBps: o.lockBps })),
         };
         if (quoteSigner(domain, statement, q.signature).toLowerCase() !== expected) return 'signature does not match the insurer';
         q.offers.forEach((o, offerIndex) =>
@@ -323,6 +323,9 @@ export class Seller {
     t.decision = decision;
     t.phase = outcome;
     this.note(t, `decision ${outcome} posted (decisions #${r.sequence}): ${decision.reason}`);
+    // The policy takes the highest lock among the offers taken.
+    const lockBps = insured ? Math.max(0, ...pick.chosen.map((c) => c.quote.offers[c.offerIndex].lockBps)) : 0;
+    if (lockBps) this.note(t, `buyer lock ${lockBps / 100}%: kept back at release until the cover period and claim grace end; a claim takes it first`);
     this.save(t);
 
     if (insured) {

@@ -90,6 +90,7 @@ bus.start();
 setInterval(() => {
   for (const k of INSURERS) void insurers[k].sweep().catch((err) => log(`[${k}] sweep failed: ${(err as Error).message}`));
   recovery.sweep();
+  void buyer.sweepLocks();
 }, 60_000);
 
 const stop = async () => {

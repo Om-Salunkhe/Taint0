@@ -334,7 +334,8 @@ export class Insurer {
       if (fee.clamped) trace.add('fee clamped into band', { coverPct: o.coverPct, asked: o.feeBps, now: fee.feeBps });
       const shareBps = Math.min(level.capacityBps, Math.max(1, o.maxSharePct * 100));
       if (shareBps !== o.maxSharePct * 100) trace.add('share cut to pool limits', { coverPct: o.coverPct, asked: o.maxSharePct * 100, now: shareBps });
-      offers.push({ coverPct: o.coverPct, feeBps: fee.feeBps, shareBps, startRateBps: Math.round(level.startBps) });
+      // The lock follows the buyer's risk group and is set by code, never by the model.
+      offers.push({ coverPct: o.coverPct, feeBps: fee.feeBps, shareBps, startRateBps: Math.round(level.startBps), lockBps: cfg.pricing.lockBpsByGroup[group] });
     }
     if (dropped.length) trace.add('offers dropped by code', dropped);
     if (!offers.length) return refuse(dropped[0] ?? 'No offer survived the checks');
