@@ -4,7 +4,7 @@
 // signed by the real evidence-service code.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
 import type { Client } from '@hiero-ledger/sdk';
 import { Interface, Wallet, type InterfaceAbi } from 'ethers';
 import { attesterInfo } from '../../evidence/src/attester.js';
@@ -29,6 +29,7 @@ import {
   ROWS,
   signedTrade,
   testConfig,
+  textResponse,
   until,
   withMismatchedPayment,
   withPaymentAndHold,
@@ -173,16 +174,14 @@ const recovery = new Recovery({
   evidence,
   chain: contracts.chain,
   hedera: {} as Client,
-  anthropic: {
-    beta: {
-      messages: {
-        create: async (params: unknown) => {
-          letters.push(params);
-          return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Dear Branch Manager, ...' }] };
-        },
+  llm: {
+    responses: {
+      create: async (params: unknown) => {
+        letters.push(params);
+        return textResponse('Dear Branch Manager, ...');
       },
     },
-  } as unknown as Anthropic,
+  } as unknown as OpenAI,
   log: () => {},
   publish,
   onHoldLifted: (id) => seller.repay(id),
@@ -195,6 +194,7 @@ const case1 = recovery.get('tz-f1')!;
 assert.equal(case1.phase, 'letter_ready');
 assert.equal(case1.claimTx, holdMsg.claimTx);
 assert.equal(letters.length, 1);
+assert.equal((letters[0] as { store: boolean }).store, false, "the letter's facts are not kept by OpenAI");
 assert.ok(posted('evidence', 'tz-f1').some((m) => m.evidence === 'recovery'), 'the evidence pack hash is posted');
 
 // Reminders ask for a re-check once per date.
@@ -309,6 +309,17 @@ assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, undefined).ok
 assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, undefined, seller.wallet).ok, true);
 assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, undefined, sentinel.address).ok, false, 'names the seller');
 
+// ---- The seller's cover choice: only that level will do ----
+assert.throws(() => seller.setCoverChoice('tz-f1', 100), /already insured/);
+assert.throws(() => seller.setCoverChoice('tz-f7', 90), /cover must be one of/);
+seller.setCoverChoice('tz-f7', 150);
+await insure('tz-f7', '30123456787');
+assert.equal(seller.get('tz-f7')!.decision!.outcome, 'declined', 'only 100% is offered, and the seller chose 150%');
+assert.match(seller.get('tz-f7')!.decision!.reason, /No full 150% cover/);
+seller.setCoverChoice('tz-f8', 100);
+await insure('tz-f8', '30123456788');
+assert.match(seller.get('tz-f8')!.decision!.reason, /the seller chose 100%/);
+
 // ---- Hold re-checks: what counts as lifted ----
 assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Lifted')), 'lifted');
 assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Active')), 'held');
@@ -321,6 +332,24 @@ scripted.push({ ...successProof('pass_sbi'), pass: false });
 await buyer.startTrade({ amountInr: 500, amountUsdc: 5.6, coverHours: 1 });
 assert.equal(String(stub.started.at(-1)!.body.buyerWallet).toLowerCase(), buyerWallet.address.toLowerCase(), 'pass_sbi is bound to the buyer wallet');
 assert.equal(String(stub.started.at(-1)!.body.sellerWallet).toLowerCase(), seller.wallet.toLowerCase(), 'pass_sbi names the seller');
+
+// With no spare USDC for the premium, the sale shrinks before the bank proof, at the same rupee rate.
+const shortBuyer = new Buyer({
+  cfg,
+  store,
+  evidence,
+  chain: contracts.chain,
+  mirror: { evmAddress: async () => seller.wallet.toLowerCase(), tokenBalance: async () => 5_000_000n } as unknown as Mirror,
+  hedera: {} as Client,
+  log: () => {},
+  publish,
+});
+scripted.push({ ...successProof('pass_sbi'), pass: false });
+const short = await shortBuyer.startTrade({ amountInr: 500, amountUsdc: 5, coverHours: 1 });
+assert.equal(short.reduced, true);
+assert.equal(stub.started.at(-1)!.body.amountInr, short.amountInr, 'the proof is for the reduced rupee amount');
+assert.equal(shortBuyer.get(short.tradeId)!.amountMicroUsdc, '4854368', '5 USDC ÷ 1.03');
+assert.equal(short.amountInr, 485.43);
 const tb = signedTrade('tz-b1', 500, ROWS.salaried, '30123456791');
 trades.set('tz-b1', tb);
 scripted.push({ ...successProof('pass_sbi') });

@@ -15,6 +15,7 @@
     "muleBurstSharePct": 50,
     "muleQuietDays": 10,
     "ageVerifiedPdFactor": 0.5,
+    "durationBaseDays": 7,
     "feeFloorBps": 10,
     "feeCapBps": 1000
   },

@@ -1,8 +1,9 @@
-// The insurer's Claude tool loop. Claude may call the agent's read-only tools, then answers with one JSON object (fee
+// The insurer's model tool loop (OpenAI Responses API). The model may call the agent's read-only tools, then answers with one JSON object (fee
 // or refusal, largest share, reason). Hard limits: a deadline (the quote window), a cap on tool rounds (the last round
-// allows no tools), and code checks on the answer afterwards. Claude never signs or moves money.
+// allows no tools), and code checks on the answer afterwards. The model never signs or moves money.
 
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
+import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems';
 import { z } from 'zod';
 import type { Trace } from './trace.js';
 
@@ -69,8 +70,16 @@ export function parseAnswer(text: string): ModelResult {
 
 const noInput = { type: 'object' as const, properties: {}, required: [], additionalProperties: false };
 
+const textOf = (res: OpenAI.Responses.Response) => {
+  const parts = res.output.flatMap((i) => (i.type === 'message' ? i.content : []));
+  return {
+    refused: parts.some((p) => p.type === 'refusal'),
+    text: parts.map((p) => (p.type === 'output_text' ? p.text : '')).join('').trim(),
+  };
+};
+
 export async function askModel(o: {
-  client: Anthropic;
+  client: OpenAI;
   model: string;
   system: string;
   tools: ToolSpec[];
@@ -83,74 +92,76 @@ export async function askModel(o: {
   coverTiers: number[];
 }): Promise<ModelResult> {
   const schema = answerSchema(o.coverTiers);
-  const tools: Anthropic.Tool[] = o.tools.map((t) => ({ name: t.name, description: t.description, input_schema: noInput, strict: true }));
-  const messages: Anthropic.MessageParam[] = [{ role: 'user', content: o.user }];
+  const tools: OpenAI.Responses.FunctionTool[] = o.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: noInput, strict: true }));
+  const input: OpenAI.Responses.ResponseInput = [{ role: 'user', content: o.user }];
 
   for (let round = 0; round <= o.maxRounds; round++) {
     const remaining = o.deadline - Date.now();
     if (remaining < 1500) return { ok: false, reason: 'out of time' };
     const lastRound = round === o.maxRounds;
-    let res: Anthropic.Message;
+    let res: OpenAI.Responses.Response;
     try {
-      res = await o.client.messages.create(
+      res = await o.client.responses.create(
         {
           model: o.model,
-          max_tokens: 2048,
-          // Stable per agent, so the tools + system prefix is cached across trades.
-          system: [{ type: 'text', text: o.system, cache_control: { type: 'ephemeral' } }],
-          ...(tools.length ? { tools, tool_choice: lastRound ? { type: 'none' as const } : { type: 'auto' as const } } : {}),
-          messages,
-          output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+          // Stable per agent, so the instructions + tools prefix is cached across trades.
+          instructions: o.system,
+          input,
+          ...(tools.length ? { tools, tool_choice: lastRound ? ('none' as const) : ('auto' as const) } : {}),
+          reasoning: { effort: 'low' },
+          text: { format: { type: 'json_schema', name: 'quote_answer', strict: true, schema } },
+          max_output_tokens: 4096,
+          // Nothing is kept on OpenAI's side; the reasoning comes back encrypted so the next round can send it.
+          store: false,
+          include: ['reasoning.encrypted_content'],
         },
         { signal: AbortSignal.timeout(remaining), maxRetries: 1 },
       );
     } catch (err) {
-      if (err instanceof Anthropic.APIUserAbortError || (err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
+      if (err instanceof OpenAI.APIUserAbortError || (err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
         return { ok: false, reason: 'out of time' };
       }
-      if (err instanceof Anthropic.AuthenticationError) return { ok: false, reason: 'model credentials missing or invalid' };
-      if (err instanceof Anthropic.RateLimitError) return { ok: false, reason: 'model rate limited' };
-      if (err instanceof Anthropic.APIError) return { ok: false, reason: `model API error ${err.status ?? ''}`.trim() };
+      if (err instanceof OpenAI.AuthenticationError) return { ok: false, reason: 'model credentials missing or invalid' };
+      if (err instanceof OpenAI.RateLimitError) return { ok: false, reason: 'model rate limited' };
+      if (err instanceof OpenAI.APIError) return { ok: false, reason: `model API error ${err.status ?? ''}`.trim() };
       return { ok: false, reason: `model call failed: ${(err as Error).message}` };
     }
 
     o.trace.add('model', {
       round,
-      stop: res.stop_reason,
-      inputTokens: res.usage.input_tokens,
-      outputTokens: res.usage.output_tokens,
-      cacheRead: res.usage.cache_read_input_tokens ?? 0,
+      status: res.status,
+      inputTokens: res.usage?.input_tokens ?? 0,
+      outputTokens: res.usage?.output_tokens ?? 0,
+      cacheRead: res.usage?.input_tokens_details?.cached_tokens ?? 0,
     });
-    if (res.stop_reason === 'refusal') return { ok: false, reason: 'model declined to answer' };
-    if (res.stop_reason === 'max_tokens') return { ok: false, reason: 'model answer cut off' };
+    if (res.status === 'incomplete') return { ok: false, reason: 'model answer cut off' };
+    if (res.status !== 'completed') return { ok: false, reason: `model response ${res.status}` };
+    const { refused, text } = textOf(res);
+    if (refused) return { ok: false, reason: 'model declined to answer' };
 
-    const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
-    if (res.stop_reason === 'tool_use' && calls.length) {
-      messages.push({ role: 'assistant', content: res.content });
-      // All results go back in one user message, in the order called.
-      const results: Anthropic.ToolResultBlockParam[] = await Promise.all(
+    const calls = res.output.filter((i): i is OpenAI.Responses.ResponseFunctionToolCall => i.type === 'function_call');
+    if (calls.length && !lastRound) {
+      input.push(...toResponseInputItems(res.output));
+      // Every call gets its result, in the order called.
+      const results = await Promise.all(
         calls.map(async (c) => {
+          const result = (output: string) => ({ type: 'function_call_output' as const, call_id: c.call_id, output });
           const spec = o.tools.find((t) => t.name === c.name);
-          if (!spec) return { type: 'tool_result' as const, tool_use_id: c.id, is_error: true, content: `Unknown tool ${c.name}` };
+          if (!spec) return result(JSON.stringify({ error: `Unknown tool ${c.name}` }));
           try {
             const out = await spec.run();
             o.trace.add(`tool ${c.name}`, out);
-            return { type: 'tool_result' as const, tool_use_id: c.id, content: JSON.stringify(out, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) };
+            return result(JSON.stringify(out, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)));
           } catch (err) {
             o.trace.add(`tool ${c.name} failed`, (err as Error).message);
-            return { type: 'tool_result' as const, tool_use_id: c.id, is_error: true, content: (err as Error).message };
+            return result(JSON.stringify({ error: (err as Error).message }));
           }
         }),
       );
-      messages.push({ role: 'user', content: results });
+      input.push(...results);
       continue;
     }
 
-    const text = res.content
-      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-      .trim();
     return parseAnswer(text);
   }
   return { ok: false, reason: 'no answer within the tool rounds' };

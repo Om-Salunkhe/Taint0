@@ -26,8 +26,8 @@ export function testConfig(): Config {
     fraudPort: 0,
     apiPort: 0,
     apiHost: '127.0.0.1',
-    insurerModel: 'claude-haiku-5-5',
-    recoveryModel: 'claude-opus-5-5',
+    insurerModel: 'gpt-6-luna',
+    recoveryModel: 'gpt-6-luna',
     jsonRpcUrl: 'http://rpc.invalid',
     chainId: 296,
     contracts: { pools: { sentinel: undefined, vanguard: undefined, alpha: undefined } },
@@ -264,17 +264,17 @@ export function requestFor(cfg: Config, t: TradeEvidence, amountMicroUsdc: strin
   };
 }
 
-/** A scripted stand-in for the Claude client: returns the given responses in order and records each request. */
-export function fakeAnthropic(responses: unknown[]) {
+/** A scripted stand-in for the OpenAI client: returns the given responses in order and records each request. */
+export function fakeOpenAI(responses: unknown[]) {
   const requests: Record<string, unknown>[] = [];
   return {
     requests,
     client: {
-      messages: {
+      responses: {
         create: async (params: Record<string, unknown>) => {
           requests.push(params);
           const r = responses.shift();
-          if (!r) throw new Error('fake Claude: no more responses scripted');
+          if (!r) throw new Error('fake model: no more responses scripted');
           return r;
         },
       },
@@ -282,14 +282,18 @@ export function fakeAnthropic(responses: unknown[]) {
   };
 }
 
-export const toolUse = (name: string, id = `tu_${name}`) => ({
-  stop_reason: 'tool_use',
-  content: [{ type: 'tool_use', id, name, input: {} }],
-  usage: { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0 },
+const usage = { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 0 } };
+
+export const toolUse = (name: string, id = `call_${name}`) => ({
+  status: 'completed',
+  output: [{ type: 'function_call', name, call_id: id, arguments: '{}' }],
+  usage,
 });
 
-export const finalAnswer = (answer: unknown) => ({
-  stop_reason: 'end_turn',
-  content: [{ type: 'text', text: JSON.stringify(answer) }],
-  usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 0 },
+export const textResponse = (text: string) => ({
+  status: 'completed',
+  output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+  usage,
 });
+
+export const finalAnswer = (answer: unknown) => textResponse(JSON.stringify(answer));

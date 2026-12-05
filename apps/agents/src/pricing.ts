@@ -39,13 +39,21 @@ export interface RateInput {
   coverPct?: number;
   /** Expected share of the cover above 100% never recovered (excess chance × unrecovered share); 0 when left out. */
   excessLoss?: number;
+  /** The cover length, and the days it can last at the base rate; the base rate when either is left out. */
+  coverSeconds?: number;
+  durationBaseDays?: number;
 }
+
+/** 1 up to the base length, then in proportion: 14 days on a 7-day base costs twice as much. */
+export const durationFactor = (coverSeconds?: number, baseDays?: number) =>
+  coverSeconds && baseDays ? Math.max(1, coverSeconds / (baseDays * 86_400)) : 1;
 
 /** Starting rate in basis points of the trade amount (two decimals kept). */
 export function startingRateBps(r: RateInput): number {
   const m = (r.coverPct ?? 100) / 100;
   const expectedLoss = r.pd * (r.lgd * Math.min(m, 1) + (r.excessLoss ?? 0) * Math.max(m - 1, 0));
-  const rate = expectedLoss + r.rCap * r.utilization ** 2 * m + r.marginBps / 10_000;
+  const base = expectedLoss + r.rCap * r.utilization ** 2 * m + r.marginBps / 10_000;
+  const rate = base * durationFactor(r.coverSeconds, r.durationBaseDays);
   return Math.round(rate * 10_000 * 100) / 100;
 }
 

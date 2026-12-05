@@ -28,7 +28,7 @@ export const Persona = z.object({
   /** How far the model may move the formula's starting rate, in percent either way. */
   bandPct: z.number().min(0).max(100),
   groups: z.array(z.enum(GROUPS)).min(1),
-  /** Cover levels (percent of the trade) this agent may offer, per risk group. Claude picks among them. */
+  /** Cover levels (percent of the trade) this agent may offer, per risk group. The model picks among them. */
   tiersByGroup: z.object({
     A: z.array(z.number().int().positive()).min(1).optional(),
     B: z.array(z.number().int().positive()).min(1).optional(),
@@ -65,6 +65,8 @@ export const Pricing = z.object({
   muleBurstSharePct: z.number().min(0).max(100),
   muleQuietDays: z.number().int().min(0).max(14),
   ageVerifiedPdFactor: z.number().gt(0).max(1),
+  /** Cover up to this many days costs the base rate; longer cover is charged in proportion to its length. */
+  durationBaseDays: z.number().positive(),
   feeFloorBps: z.number().int().positive(),
   feeCapBps: z.number().int().positive(),
 });
@@ -153,6 +155,11 @@ const EnvSchema = z.object({
   FRAUD_PORT: z.coerce.number().int().positive(),
   API_PORT: z.coerce.number().int().positive(),
   API_HOST: z.string().min(1),
+  /** Callers must send it as `Authorization: Bearer <token>`. Required when API_HOST isn't local. */
+  API_TOKEN: z.string().min(24).optional(),
+  /** The seller's UPI ID and name, for the payment QR code. Served by the API only; never posted to a topic. */
+  SELLER_UPI_ID: z.string().regex(/^[\w.-]+@[\w.-]+$/, 'expected a UPI ID like name@bank').optional().or(z.literal('').transform(() => undefined)),
+  SELLER_UPI_NAME: z.string().max(60).optional(),
   INSURER_MODEL: z.string().min(1),
   RECOVERY_MODEL: z.string().min(1),
   JSON_RPC_URL: z.string().url(),
@@ -184,6 +191,8 @@ export interface Config extends FileConfig {
   fraudPort: number;
   apiPort: number;
   apiHost: string;
+  apiToken?: string;
+  sellerUpi?: { vpa: string; name?: string };
   insurerModel: string;
   recoveryModel: string;
   jsonRpcUrl: string;
@@ -250,6 +259,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     fraudPort: e.FRAUD_PORT,
     apiPort: e.API_PORT,
     apiHost: e.API_HOST,
+    apiToken: e.API_TOKEN,
+    sellerUpi: e.SELLER_UPI_ID ? { vpa: e.SELLER_UPI_ID, name: e.SELLER_UPI_NAME || undefined } : undefined,
     insurerModel: e.INSURER_MODEL,
     recoveryModel: e.RECOVERY_MODEL,
     jsonRpcUrl: e.JSON_RPC_URL,

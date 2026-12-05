@@ -7,6 +7,8 @@ agents.local.json
 .env
 .env.*
 !.env.example
+# Env files saved at the repo root under another name, such as env.om-agents
+/env.*
 
 # Dependencies
 node_modules/

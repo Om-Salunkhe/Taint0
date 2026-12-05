@@ -14,7 +14,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(process.env.API_TOKEN ? { authorization: `Bearer ${process.env.API_TOKEN}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const json = (await res.json().catch(() => ({}))) as T & { error?: { code: string; message?: string } };
@@ -62,7 +62,15 @@ try {
   const coverHours = Number((await rl.question('Cover length in hours (at least 1, the contracts’ minimum): ')).trim());
   const buyerName = (await rl.question('Buyer name as on the bank account (Enter to skip): ')).trim() || undefined;
 
-  const start = await call<{ tradeId: string; verificationUrl: string }>('POST', '/trades', { amountInr, amountUsdc, coverHours, buyerName });
+  const cover = (await rl.question('Cover level 80, 100 or 150 (Enter to let the seller’s rule choose): ')).trim();
+  const start = await call<{ tradeId: string; verificationUrl: string; amountInr: number; amountUsdc: number; reduced: boolean }>('POST', '/trades', {
+    amountInr,
+    amountUsdc,
+    coverHours,
+    buyerName,
+    ...(cover ? { coverPct: Number(cover) } : {}),
+  });
+  if (start.reduced) console.log(`\nThe seller has no spare USDC for the premium: selling ${start.amountUsdc} USDC for ₹${start.amountInr} instead.`);
   console.log(`\nTrade ${start.tradeId}\nBUYER: open this and sign in to your SBI netbanking:\n  ${start.verificationUrl}\n`);
 
   let v = await watch(start.tradeId, (x) => x.buyer?.phase === 'proof_failed' || x.decision.length > 0, 30);
@@ -72,7 +80,7 @@ try {
   console.log(`Board on HashScan: quotes ${v.links.quotes}, decisions ${v.links.decisions}`);
   if (d.outcome !== 'insured') process.exit(0);
 
-  const utr = (await rl.question(`\nBUYER: pay the seller ₹${amountInr} by UPI now, then type the 12-digit UTR: `)).trim();
+  const utr = (await rl.question(`\nBUYER: pay the seller ₹${start.amountInr} by UPI now, then type the 12-digit UTR: `)).trim();
   const bp = await call<{ verificationUrl: string }>('POST', `/trades/${start.tradeId}/buyer-payment`, { utr });
   console.log(`BUYER: sign in again to prove the payment left your account:\n  ${bp.verificationUrl}`);
   const sp = await call<{ verificationUrl: string }>('POST', `/trades/${start.tradeId}/seller-payment`, { utr });
