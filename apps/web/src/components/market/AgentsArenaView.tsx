@@ -7,22 +7,22 @@ import { AgentsHeader } from "@/components/market/AgentsHeader";
 import { PoolsSection } from "@/components/market/PoolsSection";
 import { ApprovalQueueSection } from "@/components/market/ApprovalQueueSection";
 import { DecisionsTable } from "@/components/market/DecisionsTable";
-import { useAgentAction, useAgentsDashboard } from "@/lib/queries/agents";
+import { useAgentsDashboard, useApprovalDecision } from "@/lib/queries/agents";
 
 export function AgentsArenaView() {
   const reduceMotion = useReducedMotion();
-  const { data, isLoading, isError, refetch } = useAgentsDashboard();
-  const agentAction = useAgentAction();
+  const { data, isLoading, isError, error, refetch } = useAgentsDashboard();
+  const approvalDecision = useApprovalDecision();
 
   const [selectedFilter, setSelectedFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const filteredEvents = useMemo(() => {
-    if (!data?.decisions) return [];
-    return data.decisions.filter((ev) => {
-      if (selectedFilter === "Decline") {
-        if (ev.event !== "Decline") return false;
-      } else if (selectedFilter !== "all" && ev.agentEns !== selectedFilter) {
+    if (!data?.quotes) return [];
+    return data.quotes.filter((ev) => {
+      if (selectedFilter === "refuse") {
+        if (ev.decision !== "refuse") return false;
+      } else if (selectedFilter !== "all" && ev.insurer !== selectedFilter) {
         return false;
       }
 
@@ -30,33 +30,33 @@ export function AgentsArenaView() {
         const q = searchQuery.toLowerCase();
         return (
           ev.tradeId.toLowerCase().includes(q) ||
-          ev.agentName.toLowerCase().includes(q) ||
-          ev.buyerProfile.toLowerCase().includes(q) ||
-          ev.agentEns.toLowerCase().includes(q)
+          ev.insurerName.toLowerCase().includes(q) ||
+          ev.groupLabel.toLowerCase().includes(q) ||
+          ev.ens.toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [data?.decisions, selectedFilter, searchQuery]);
+  }, [data?.quotes, selectedFilter, searchQuery]);
 
   const handleReset = () => {
     setSelectedFilter("all");
     setSearchQuery("");
   };
 
-  const handleApprovalAction = async (
+  const handleDecision = async (
     approvalId: string,
-    action: "approve_trade" | "reject_trade",
+    decision: "approve" | "reject",
   ) => {
     try {
-      await agentAction.mutateAsync({ approvalId, action });
+      await approvalDecision.mutateAsync({ approvalId, decision });
       toast.success(
-        action === "approve_trade"
-          ? "Co-sign approved on-chain"
-          : "Action rejected",
+        decision === "approve"
+          ? "Approved: the insurer is quoting the trade again"
+          : "Rejected",
       );
-    } catch {
-      toast.error("Failed to process co-sign action");
+    } catch (err) {
+      toast.error((err as Error).message);
     }
   };
 
@@ -81,8 +81,8 @@ export function AgentsArenaView() {
   if (isError || !data) {
     return (
       <ErrorState
-        title="Could not load Firm Console"
-        message="Unable to fetch consensus telemetry from the network."
+        title="Could not load the insurers"
+        message={error?.message ?? "The agents service did not answer."}
         onRetry={() => {
           void refetch();
         }}
@@ -97,24 +97,26 @@ export function AgentsArenaView() {
       transition={{ duration: 0.3 }}
       className="min-w-0 space-y-6"
     >
-      <AgentsHeader poolHealth={data.poolHealth} />
+      <AgentsHeader totals={data.totals} contractsReady={data.contractsReady} />
 
       <PoolsSection
-        pools={data.pools}
+        insurers={data.insurers}
         selectedFilter={selectedFilter}
         onSelect={setSelectedFilter}
       />
 
       <ApprovalQueueSection
         approvals={data.approvals}
-        isPending={agentAction.isPending}
-        onAction={(approvalId, action) => {
-          void handleApprovalAction(approvalId, action);
+        insurers={data.insurers}
+        isPending={approvalDecision.isPending}
+        onDecide={(approvalId, decision) => {
+          void handleDecision(approvalId, decision);
         }}
       />
 
       <DecisionsTable
         events={filteredEvents}
+        quotesTopic={data.topics.find((t) => t.name === "quotes")}
         selectedFilter={selectedFilter}
         searchQuery={searchQuery}
         onFilterChange={setSelectedFilter}

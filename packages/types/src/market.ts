@@ -53,52 +53,6 @@ export interface DecisionEvent {
   toolTrace?: string[];
 }
 
-export interface AgentCapabilityInfo {
-  covers: string[];
-  declines: string[];
-  tools: string[];
-  x402Role: string;
-  hoverSummary: string;
-}
-
-export interface UnderwriterPool {
-  id: string;
-  ens: string;
-  name: string;
-  posture: UnderwriterPosture;
-  poolBalanceInr: number;
-  poolBalanceUsdc: number;
-  atRiskInr: number;
-  capInr: number;
-  lossRatio: number;
-  premiumsEarnedInr: number;
-  claimsPaidInr: number;
-  quotesToday: number;
-  pricingAccuracy: number;
-  reliability: number;
-  address: string;
-  strategyBio: string;
-}
-
-export interface MarketOverviewStats {
-  activeCoverInr: number;
-  policiesMinted: number;
-  payoutsInr: number;
-  avgPayoutSeconds: number;
-  quotesToday: number;
-  activeUnderwriters: number;
-}
-
-export interface MarketOverviewResponse {
-  stats: MarketOverviewStats;
-  pools: UnderwriterPool[];
-}
-
-export interface DecisionFeedResponse {
-  events: DecisionEvent[];
-  total: number;
-}
-
 export interface FirmDepartmentStat {
   label: string;
   value: string;

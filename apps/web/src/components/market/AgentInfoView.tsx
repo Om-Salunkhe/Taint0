@@ -28,7 +28,6 @@ import {
   getUnderwriterAgentKey,
 } from "@/lib/agents/models";
 import { useFirmOverview } from "@/lib/queries/firm";
-import { useAgentsDashboard } from "@/lib/queries/agents";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -451,34 +450,10 @@ function FirmDepartmentScroller({
 }
 
 export function AgentInfoView() {
-  const { data, isLoading, isError, refetch } = useAgentsDashboard();
+  // The architecture page explains the design; it doesn't need the agents to be running.
   const { data: firm } = useFirmOverview();
   const matrix = firm?.guardrailMatrix;
 
-  if (isLoading) {
-    return (
-      <div className="text-muted flex min-h-[240px] items-center justify-center text-sm">
-        Loading agent architecture...
-      </div>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <div className="border-line bg-surface flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-xl border p-6 text-center">
-        <p className="text-foreground text-sm font-medium">
-          Unable to load agent dashboard.
-        </p>
-        <button
-          type="button"
-          onClick={() => void refetch()}
-          className="bg-tint/[0.06] text-foreground-secondary hover:bg-tint/[0.1] rounded-lg px-4 py-2 text-sm transition-colors"
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
 
   return (
     <motion.div
@@ -509,7 +484,9 @@ export function AgentInfoView() {
         </Link>
       </header>
 
-      <FirmDepartmentScroller departments={firm?.departments ?? []} />
+      {firm && firm.departments.length > 0 && (
+        <FirmDepartmentScroller departments={firm.departments} />
+      )}
 
       <section className="border-line space-y-6 border-t pt-12">
         <div className="space-y-1.5">

@@ -8,6 +8,10 @@ export const env = createEnv({
    */
   server: {
     NODE_ENV: z.enum(["development", "test", "production"]),
+    /** The agents HTTP API (apps/agents). Called only from route handlers, never from the browser. */
+    AGENTS_API_URL: z.string().url().default("http://127.0.0.1:4200"),
+    /** The agents' API_TOKEN. Needed when the agents API is not on this machine; sent as a bearer token. */
+    AGENTS_API_TOKEN: z.string().min(24).optional(),
   },
 
   /**
@@ -26,6 +30,8 @@ export const env = createEnv({
    */
   runtimeEnv: {
     NODE_ENV: process.env.NODE_ENV,
+    AGENTS_API_URL: process.env.AGENTS_API_URL,
+    AGENTS_API_TOKEN: process.env.AGENTS_API_TOKEN,
     NEXT_PUBLIC_PROJECT_ID: process.env.NEXT_PUBLIC_PROJECT_ID,
   },
   /**

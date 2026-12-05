@@ -67,3 +67,12 @@ export function getInsurerModel(id: UnderwriterChoice): {
   const agentKey = INSURER_MODEL_KEYS[id];
   return { agentKey, color: UNDERWRITER_COLORS[agentKey] };
 }
+
+/** The 3D shape and colour for an insurer agent, by its key. */
+export function getInsurer3DModel(id: UnderwriterChoice): AgentModelConfig {
+  const agentKey = INSURER_MODEL_KEYS[id];
+  return {
+    Component: UNDERWRITER_COMPONENTS[agentKey],
+    color: UNDERWRITER_COLORS[agentKey],
+  };
+}

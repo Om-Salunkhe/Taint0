@@ -1,7 +1,5 @@
 import type {
-  UnderwriterPool,
   DecisionEvent,
-  MarketOverviewStats,
   TradeRecord,
   QuoteRecord,
   PolicyRecord,
@@ -14,7 +12,6 @@ import type {
   PoolGuardrailConfig,
   ApprovalRequestItem,
   X402CheckItem,
-  AgentCapabilityInfo,
   FirmDepartmentInfo,
   FirmGuardrailMatrix,
   FirmFeedTeaserEvent,
@@ -135,75 +132,6 @@ export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
     },
   ],
 };
-
-export const MOCK_MARKET_STATS: MarketOverviewStats = {
-  activeCoverInr: 1550000,
-  policiesMinted: 1842,
-  payoutsInr: 2480000,
-  avgPayoutSeconds: 4.2,
-  quotesToday: 216,
-  activeUnderwriters: 3,
-};
-
-export const MOCK_UNDERWRITERS: UnderwriterPool[] = [
-  {
-    id: "und-1",
-    ens: "treasury.taintzero.eth",
-    name: "Treasury Gate",
-    posture: "Cautious",
-    poolBalanceInr: 1550000,
-    poolBalanceUsdc: 17222,
-    atRiskInr: 310000,
-    capInr: 1240000,
-    lossRatio: 1.4,
-    premiumsEarnedInr: 196500,
-    claimsPaidInr: 25200,
-    quotesToday: 64,
-    pricingAccuracy: 99.1,
-    reliability: 99.9,
-    address: "0.0.481021",
-    strategyBio:
-      "Liquidity and spend gatekeeper. Reads live pool utilization U = Locked / TotalAssets, enforces the 80% stop-line, and gates x402 fraud-intel spend on ambiguous proofs.",
-  },
-  {
-    id: "und-2",
-    ens: "actuary.taintzero.eth",
-    name: "Actuary Engine",
-    posture: "Balanced",
-    poolBalanceInr: 1550000,
-    poolBalanceUsdc: 17222,
-    atRiskInr: 310000,
-    capInr: 1240000,
-    lossRatio: 2.8,
-    premiumsEarnedInr: 242000,
-    claimsPaidInr: 42000,
-    quotesToday: 82,
-    pricingAccuracy: 97.4,
-    reliability: 99.3,
-    address: "0.0.481094",
-    strategyBio:
-      "Quantitative pricing engine. Calculates Rate = (PD × LGD) + (r_cap × U²) + M_base from signed Reclaim signals. Automatically declines quotes above the 10% risk cap.",
-  },
-  {
-    id: "und-3",
-    ens: "recovery.taintzero.eth",
-    name: "Recovery Desk",
-    posture: "Aggressive",
-    poolBalanceInr: 1550000,
-    poolBalanceUsdc: 17222,
-    atRiskInr: 310000,
-    capInr: 1240000,
-    lossRatio: 5.2,
-    premiumsEarnedInr: 178400,
-    claimsPaidInr: 67000,
-    quotesToday: 70,
-    pricingAccuracy: 93.6,
-    reliability: 98.7,
-    address: "0.0.481210",
-    strategyBio:
-      "Subrogation and capital recovery desk. Pays sellers upfront in 4.2 seconds on proven bank holds, generates 20-day RBI dispute dossiers, and repays the pool when liens clear.",
-  },
-];
 
 export const MOCK_FIRM_DEPARTMENTS: FirmDepartmentInfo[] = [
   {
@@ -452,72 +380,6 @@ export const MOCK_FIRM_FEED_TEASER: FirmFeedTeaserEvent[] = [
     approved: true,
   },
 ];
-
-export const MOCK_AGENT_CAPABILITIES: Record<string, AgentCapabilityInfo> = {
-  "treasury.taintzero.eth": {
-    covers: [
-      "Monitors shared pool utilization U < 80%",
-      "Enforces ₹2,00,000 auto-approval ceiling",
-      "Gates $0.01 x402 intel spend to protect margins",
-    ],
-    declines: [
-      "Pool utilization above 80% stop-line",
-      "Unbudgeted x402 spend on clean salaried proofs",
-      "Unchecked capital withdrawals",
-    ],
-    tools: [
-      "inspect_pool_metrics",
-      "check_utilization_stopline",
-      "buy_x402_intel_if_ambiguous",
-      "set_pool_limits",
-      "log_hcs_clearance",
-    ],
-    x402Role: "Cost-aware spend gate: skips x402 checks on clean proofs",
-    hoverSummary: "Cautious · Stop-line 80% · Max Auto ₹2L",
-  },
-  "actuary.taintzero.eth": {
-    covers: [
-      "Clean salaried trades (0.44% baseline quote)",
-      "Thin-history trades adjusted for variance (1.75%)",
-      "Routine orders within [0.1%, 10.0%] bounds",
-    ],
-    declines: [
-      "Computed premium rate exceeding 10% risk cap",
-      "Rented mule burst inflows after dormancy",
-      "Invalid or expired (>30m) Reclaim bank proofs",
-    ],
-    tools: [
-      "verify_reclaim_attestation",
-      "compute_actuarial_premium",
-      "offer_guarded_cover",
-      "reject_risk_cap",
-      "log_hcs_math_trace",
-    ],
-    x402Role: "Consumes Treasury x402 intel on ambiguous proofs",
-    hoverSummary: "Balanced · Actuarial formula · 10% risk cap",
-  },
-  "recovery.taintzero.eth": {
-    covers: [
-      "Instant upfront payout on verified HoldAttestation (4.2s)",
-      "20-day automated RBI legal dispute dossiers",
-      "Subrogation debt tracking and pool repayment",
-    ],
-    declines: [
-      "Unverified or duplicate bank hold claims",
-      "Hold references outside policy cover window",
-      "Unilateral debt write-offs without human co-sign",
-    ],
-    tools: [
-      "verify_hold_attestation",
-      "execute_claim_payout",
-      "draft_rbi_contestation_letter",
-      "record_subrogation_repay",
-      "request_writeoff_cosign",
-    ],
-    x402Role: "Archives cryptographic subrogation trails on HCS",
-    hoverSummary: "Aggressive · Upfront 4.2s payout · Subrogation repay",
-  },
-};
 
 export const MOCK_PROOFS: Record<string, ProofRecord> = {
   "ZKTLS-HDFC-9941": {

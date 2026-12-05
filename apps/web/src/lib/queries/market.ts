@@ -1,51 +1,21 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type {
-  DecisionEvent,
-  DecisionFeedResponse,
-  MarketOverviewResponse,
-} from "@taintzero/types";
+import type { AgentsDashboardResponse, MarketOverviewResponse } from "@taintzero/types";
 
-export interface FeedFilters {
-  search?: string;
-  agent?: string;
-  tier?: string;
-  event?: string;
-  limit?: number;
-}
-
+/** The landing page's live numbers: the agents' totals and who the insurers are. */
 export function useMarketOverview() {
   return useQuery<MarketOverviewResponse>({
     queryKey: ["market", "overview"],
     queryFn: async () => {
       const res = await fetch("/api/agents");
       if (!res.ok) throw new Error("Failed to load market overview");
-      const data = (await res.json()) as MarketOverviewResponse;
+      const data = (await res.json()) as AgentsDashboardResponse;
       return {
-        stats: data.stats,
-        pools: data.pools,
+        totals: data.totals,
+        insurers: data.insurers.map(({ key, name, ens, style }) => ({ key, name, ens, style })),
       };
     },
     staleTime: 30000,
-  });
-}
-
-export function useLiveDecisionFeed(filters: FeedFilters = {}, isLive = true) {
-  return useQuery<DecisionFeedResponse>({
-    queryKey: ["market", "feed", filters],
-    queryFn: async () => {
-      const res = await fetch("/api/agents");
-      if (!res.ok) throw new Error("Failed to load decision feed");
-      const data = (await res.json()) as {
-        decisions: DecisionEvent[];
-      };
-      const events: DecisionEvent[] = data.decisions ?? [];
-      return {
-        events: events.slice(0, filters.limit ?? 50),
-        total: events.length,
-      };
-    },
-    refetchInterval: isLive ? 4000 : false,
   });
 }

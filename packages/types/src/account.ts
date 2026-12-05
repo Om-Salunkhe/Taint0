@@ -1,9 +1,3 @@
-import type {
-  AgentCapabilityInfo,
-  DecisionEvent,
-  MarketOverviewStats,
-  UnderwriterPool,
-} from "./market";
 
 export interface DemoAccountRecord {
   id: string;
@@ -60,14 +54,6 @@ export interface ApprovalRequestItem {
   status: "pending" | "approved" | "rejected";
 }
 
-export interface FirmPoolHealth {
-  sharedPoolInr: number;
-  utilizationPct: number;
-  maxUtilizationPct: number;
-  pendingReviews: number;
-  x402Spend24hUsd: number;
-}
-
 export interface X402CheckItem {
   id: string;
   time: string;
@@ -77,19 +63,6 @@ export interface X402CheckItem {
   tier: string;
   txHash: string;
   anomalyDetected: boolean;
-}
-
-export interface AgentsDashboardResponse {
-  pools: UnderwriterPool[];
-  decisions: DecisionEvent[];
-  guardrailsByPool: Record<string, PoolGuardrailConfig>;
-  capabilitiesByPool: Record<string, AgentCapabilityInfo>;
-  approvals: ApprovalRequestItem[];
-  poolHealth: FirmPoolHealth;
-  x402Checks: X402CheckItem[];
-  x402TotalEarnedInr: number;
-  hcsStatusLabel: string;
-  stats: MarketOverviewStats;
 }
 
 export interface LimitsResponse {

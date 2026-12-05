@@ -3,48 +3,32 @@
 import React, { useEffect, useId, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Tag } from "@taintzero/ui";
-import type { UnderwriterPool } from "@taintzero/types";
-import { getAgent3DModel } from "@/lib/agents/models";
+import type { InsurerKey, InsurerView } from "@taintzero/types";
+import { getInsurer3DModel } from "@/lib/agents/models";
 
 interface PoolsSectionProps {
-  pools: UnderwriterPool[];
+  insurers: InsurerView[];
   selectedFilter: string;
-  onSelect: (ens: string) => void;
+  onSelect: (key: InsurerKey | "all") => void;
 }
 
-function getDepartmentMeta(ens: string): {
-  role: string;
-  variant: "success" | "brand" | "warning";
-  hoverData: string;
-} {
-  if (ens.includes("treasury")) {
-    return {
-      role: "Liquidity & Spend",
-      variant: "success",
-      hoverData:
-        "Utilization: 20% / 80% cap · Auto Limit: ₹2L · Gates x402 spend",
-    };
-  }
-  if (ens.includes("actuary")) {
-    return {
-      role: "Pricing & Risk Cap",
-      variant: "brand",
-      hoverData:
-        "Formula: PD×LGD + r_cap·U² + M · Risk Cap: 10.0% · Margin: 0.25%",
-    };
-  }
-  return {
-    role: "Subrogation & Lien",
-    variant: "warning",
-    hoverData: "Upfront SLA: 4.2s · RBI Window: 20d · Write-Off: 2-of-2",
-  };
+const STYLE_TAG: Record<InsurerView["style"], "success" | "brand" | "warning"> = {
+  careful: "success",
+  balanced: "brand",
+  bold: "warning",
+};
+
+const usdc = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const pct = (bps: number) => `${(bps / 100).toFixed(2).replace(/\.?0+$/, "")}%`;
+
+function summary(i: InsurerView): string {
+  const s = i.settings;
+  const fraud =
+    s.fraudCheck === "sell" ? "sells its fraud check" : s.fraudCheck === "buy" ? "buys a fraud check over x402" : "no outside data";
+  return `Groups ${s.groups.join(", ")} · margin ${pct(s.marginBps)} · model ±${s.bandPct}% · stops at ${s.stopLinePct}% pool use · ${fraud}`;
 }
 
-export function PoolsSection({
-  pools,
-  selectedFilter,
-  onSelect,
-}: PoolsSectionProps) {
+export function PoolsSection({ insurers, selectedFilter, onSelect }: PoolsSectionProps) {
   const headingId = useId();
   const reduceMotion = useReducedMotion();
   const [isMounted, setIsMounted] = useState(false);
@@ -55,6 +39,9 @@ export function PoolsSection({
 
   return (
     <section aria-labelledby={headingId} className="w-full space-y-3 py-2">
+      <h2 id={headingId} className="sr-only">
+        Insurer pools
+      </h2>
       <div className="flex items-center justify-between text-xs">
         {selectedFilter !== "all" && (
           <button
@@ -68,27 +55,24 @@ export function PoolsSection({
       </div>
 
       <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-        {pools.map((pool, index) => {
-          const isSelected = selectedFilter === pool.ens;
-          const { Component: AgentModel, color } = getAgent3DModel(
-            pool.ens,
-            index,
-          );
-          const meta = getDepartmentMeta(pool.ens);
+        {insurers.map((ins) => {
+          const isSelected = selectedFilter === ins.key;
+          const { Component: AgentModel, color } = getInsurer3DModel(ins.key);
+          const description = summary(ins);
 
           return (
             <motion.div
-              key={pool.id}
+              key={ins.key}
               initial={reduceMotion ? false : { opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              onClick={() => onSelect(isSelected ? "all" : pool.ens)}
+              onClick={() => onSelect(isSelected ? "all" : ins.key)}
               className="group relative flex cursor-pointer flex-col p-2 text-left"
             >
               <div className="relative h-64 w-full">
                 {isMounted ? (
                   <AgentModel
-                    title={pool.name}
-                    description={meta.hoverData}
+                    title={ins.name}
+                    description={description}
                     color={color}
                     isSelected={isSelected}
                     className="h-full w-full"
@@ -103,25 +87,46 @@ export function PoolsSection({
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span
                     className={`text-base font-semibold tracking-tight transition-colors ${
-                      isSelected
-                        ? "text-brand"
-                        : "text-foreground group-hover:text-brand"
+                      isSelected ? "text-brand" : "text-foreground group-hover:text-brand"
                     }`}
                   >
-                    {pool.name}
+                    {ins.name}
                   </span>
-                  <span className="text-muted font-mono text-xs">
-                    · {pool.ens}
-                  </span>
+                  <span className="text-muted font-mono text-xs">· {ins.ens}</span>
                 </div>
 
-                <Tag variant={meta.variant} size="sm" dot={isSelected}>
-                  {meta.role}
+                <Tag variant={ins.paused ? "danger" : STYLE_TAG[ins.style]} size="sm" dot={isSelected}>
+                  {ins.paused ? "Paused" : ins.style}
                 </Tag>
               </div>
 
+              <dl className="mt-3 grid grid-cols-3 gap-2 font-mono text-xs">
+                <div>
+                  <dt className="text-muted text-[10px] uppercase">Pool</dt>
+                  <dd className="text-foreground tabular-nums">
+                    {ins.pool ? `${usdc(ins.pool.balanceUsdc)} USDC` : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted text-[10px] uppercase">Promised</dt>
+                  <dd className="text-foreground tabular-nums">
+                    {ins.pool ? `${ins.pool.utilizationPct}% / ${ins.settings.stopLinePct}%` : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted text-[10px] uppercase">Policies</dt>
+                  <dd className="text-foreground tabular-nums">
+                    {ins.scorecard.activePolicies} live · {ins.scorecard.totalPolicies}
+                  </dd>
+                </div>
+              </dl>
+
               <p className="text-muted mt-2 text-xs leading-relaxed font-light">
-                {pool.strategyBio}
+                {ins.paused
+                  ? `Paused until ${new Date(ins.paused.until).toLocaleTimeString()}: ${ins.paused.reason}`
+                  : ins.poolError
+                    ? `Pool not readable: ${ins.poolError}`
+                    : description}
               </p>
 
               {isSelected && (

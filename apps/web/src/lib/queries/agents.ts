@@ -1,15 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AgentsDashboardResponse } from "@taintzero/types";
+import type { AgentsDashboardResponse, InsurerApproval } from "@taintzero/types";
 
-export interface AgentActionInput {
-  action: "save_guardrails" | "toggle_pause" | "approve_trade" | "reject_trade";
-  poolEns?: string;
-  exposureCapPct?: number;
-  perTradeLimitInr?: number;
-  feeFloorPct?: number;
-  approvalId?: string;
+async function readError(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => undefined)) as { error?: string } | undefined;
+  return body?.error ?? fallback;
 }
 
 export function useAgentsDashboard() {
@@ -17,33 +13,35 @@ export function useAgentsDashboard() {
     queryKey: ["agents", "dashboard"],
     queryFn: async () => {
       const res = await fetch("/api/agents");
-      if (!res.ok) throw new Error("Failed to fetch agents dashboard");
+      if (!res.ok) throw new Error(await readError(res, "Failed to fetch the agents"));
       return (await res.json()) as AgentsDashboardResponse;
     },
-    refetchInterval: 4000,
+    refetchInterval: 5000,
   });
 }
 
-export function useAgentAction() {
+export interface ApprovalDecisionInput {
+  approvalId: string;
+  decision: "approve" | "reject";
+}
+
+/** Approve or reject a trade an insurer held for a person's approval. */
+export function useApprovalDecision() {
   const queryClient = useQueryClient();
 
   return useMutation<
-    { success: boolean; txHash: string; dashboard: AgentsDashboardResponse },
+    { approval: InsurerApproval; dashboard: AgentsDashboardResponse },
     Error,
-    AgentActionInput
+    ApprovalDecisionInput
   >({
     mutationFn: async (input) => {
       const res = await fetch("/api/agents", {
-        method: "PATCH",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
-      if (!res.ok) throw new Error("Failed to update agent");
-      return (await res.json()) as {
-        success: boolean;
-        txHash: string;
-        dashboard: AgentsDashboardResponse;
-      };
+      if (!res.ok) throw new Error(await readError(res, "Failed to record the decision"));
+      return (await res.json()) as { approval: InsurerApproval; dashboard: AgentsDashboardResponse };
     },
     onSuccess: (data) => {
       queryClient.setQueryData(["agents", "dashboard"], data.dashboard);
