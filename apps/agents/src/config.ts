@@ -153,6 +153,8 @@ const EnvSchema = z.object({
   FRAUD_PORT: z.coerce.number().int().positive(),
   API_PORT: z.coerce.number().int().positive(),
   API_HOST: z.string().min(1),
+  /** Callers must send it as `Authorization: Bearer <token>`. Required when API_HOST isn't local. */
+  API_TOKEN: z.string().min(24).optional(),
   INSURER_MODEL: z.string().min(1),
   RECOVERY_MODEL: z.string().min(1),
   JSON_RPC_URL: z.string().url(),
@@ -184,6 +186,7 @@ export interface Config extends FileConfig {
   fraudPort: number;
   apiPort: number;
   apiHost: string;
+  apiToken?: string;
   insurerModel: string;
   recoveryModel: string;
   jsonRpcUrl: string;
@@ -250,6 +253,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     fraudPort: e.FRAUD_PORT,
     apiPort: e.API_PORT,
     apiHost: e.API_HOST,
+    apiToken: e.API_TOKEN,
     insurerModel: e.INSURER_MODEL,
     recoveryModel: e.RECOVERY_MODEL,
     jsonRpcUrl: e.JSON_RPC_URL,

@@ -1,6 +1,8 @@
-// HTTP API for the web app and scripts/run-trade.ts. Binds to API_HOST (127.0.0.1 by default): it starts proofs and
-// approves things, so don't expose it without putting auth in front.
+// HTTP API for the web app and scripts/run-trade.ts. Binds to API_HOST (127.0.0.1 by default). It starts proofs,
+// moves money and approves things, so it only listens beyond this machine when API_TOKEN is set, and then every route
+// except /health needs it. Call it from a server, never from a browser, which would reveal the token.
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { Buyer } from './buyer.js';
@@ -13,6 +15,9 @@ import type { Pools } from './pools.js';
 import type { Recovery } from './recovery.js';
 import type { Seller } from './seller.js';
 import type { Store } from './store.js';
+
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+const digest = (s: string) => createHash('sha256').update(s).digest();
 
 const tradeIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const utr = z.string().regex(/^\d{12}$/, 'UTR is the 12-digit UPI reference');
@@ -46,6 +51,7 @@ export function apiServer(d: {
   pools: Pools;
 }) {
   const { cfg, store } = d;
+  if (!cfg.apiToken && !LOCAL_HOSTS.has(cfg.apiHost)) throw new Error(`Set API_TOKEN: API_HOST ${cfg.apiHost} is reachable from outside this machine`);
   const app = express();
   app.use(express.json({ limit: '32kb' }));
   const wrap =
@@ -71,6 +77,13 @@ export function apiServer(d: {
   };
 
   app.get('/health', (_req, res) => void res.json({ ok: true }));
+
+  // Everything below needs the token, when one is set.
+  const expected = cfg.apiToken ? digest(`Bearer ${cfg.apiToken}`) : undefined;
+  app.use((req, res, next) => {
+    if (!expected || timingSafeEqual(digest(req.headers.authorization ?? ''), expected)) return next();
+    res.status(401).json({ error: { code: 'UNAUTHORIZED' } });
+  });
 
   app.post(
     '/trades',

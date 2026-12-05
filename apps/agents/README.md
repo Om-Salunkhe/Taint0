@@ -113,7 +113,10 @@ bun run test       # offline: pricing, signatures, the Claude loop, the insurer 
 bun run typecheck
 ```
 
-## API (local only; bind stays on `API_HOST`)
+## API
+
+It listens on `API_HOST` (local by default). To listen beyond this machine, set `API_TOKEN` (24 characters or more);
+the API refuses to start without it. Every route except `GET /health` then needs `Authorization: Bearer <token>`.
 
 | Method | Path | What it does |
 | --- | --- | --- |
