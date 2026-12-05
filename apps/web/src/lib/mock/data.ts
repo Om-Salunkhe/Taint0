@@ -14,11 +14,12 @@ import type {
   PoolGuardrailConfig,
   ApprovalRequestItem,
   X402CheckItem,
-  LimitsResponse,
   AgentCapabilityInfo,
   FirmDepartmentInfo,
   FirmGuardrailMatrix,
   FirmFeedTeaserEvent,
+  MatchedBuyer,
+  PoolRiskCap,
 } from "@taintzero/types";
 
 export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
@@ -45,31 +46,75 @@ export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
       iconText: "$",
     },
   ],
-  coverWindows: [
-    { value: "90d", label: "90 days", badge: "90d" },
-    { value: "30d", label: "30 days", badge: "30d" },
-    { value: "10m", label: "10 min (Demo)", badge: "10m" },
+  fiatCurrencies: [
+    { value: "INR" },
+    { value: "AED", disabled: true, note: "Soon" },
+    { value: "USD", disabled: true, note: "Soon" },
   ],
-  rateConfig: {
-    defaultRate: 90,
-    minRate: 80,
-    rateStep: 0.25,
-    minInrLimit: 1000,
-    maxInrLimit: 500000,
-    minPremiumPct: 0.25,
-    maxPremiumPct: 15.0,
-    defaultMaxPremiumPct: 1.2,
-    feeStepPct: 0.05,
-    baseMinFeePct: 0.3,
+  coverWindows: [
+    { value: "10m", label: "10 min", badge: "10m" },
+    { value: "30d", label: "30 days", badge: "30d" },
+    { value: "90d", label: "90 days", badge: "90d" },
+  ],
+  // Indicative only: the insurers quote the real trade once a buyer's bank
+  // proof is in (apps/agents/src/pricing.ts).
+  pricing: {
+    agentRateInr: 90,
+    // Longer cover costs more: the pool carries the risk for longer.
+    coverWindowPremiumPct: { "10m": 0.25, "30d": 0.85, "90d": 1.45 },
+    // Mirrors apps/agents/config/agents.json and the 10 / 20 / 30% buyer lock
+    // proposal in docs/PLAN.md §5.
+    underwriterTiers: [
+      {
+        id: "auto",
+        name: "Auto",
+        summary: "Agent picks the best quote for the matched buyer",
+        buyerLockPct: { min: 10, max: 30 },
+      },
+      {
+        id: "sentinel",
+        name: "Sentinel",
+        summary: "Careful · salaried buyers only",
+        buyerLockPct: { min: 10, max: 10 },
+      },
+      {
+        id: "vanguard",
+        name: "Vanguard",
+        summary: "Balanced · salaried, settled & thin history",
+        buyerLockPct: { min: 20, max: 20 },
+      },
+      {
+        id: "alpha",
+        name: "Alpha",
+        summary: "Bold · widest buyer reach",
+        buyerLockPct: { min: 30, max: 30 },
+      },
+    ],
+  },
+  limits: {
+    sell: { minCrypto: 10, maxCrypto: 5000 },
+    buy: { minInr: 1000, maxInr: 500000 },
+  },
+  orderDefaults: {
+    side: "sell",
+    buy: { fiatAmount: 9000 },
+    sell: {
+      cryptoAmount: 100,
+      coverWindow: "90d",
+      underwriter: "auto",
+      premiumSource: "deduct",
+      upiId: "rajesh@okhdfcbank",
+    },
   },
   demoPreset: {
-    side: "sell",
-    tokenSymbol: "USDT",
-    inrAmount: "9000",
-    rate: 90,
-    coverWindow: "90d",
-    buyerHandle: "Rohan Verma",
-    passportCode: "ZKTLS-HDFC-9941",
+    buy: { fiatAmount: 45000 },
+    sell: {
+      cryptoAmount: 100,
+      coverWindow: "90d",
+      underwriter: "auto",
+      premiumSource: "deduct",
+      upiId: "rajesh@okhdfcbank",
+    },
   },
   protocolMeta: {
     payoutSlaLabel: "4.2s Automated",
@@ -542,6 +587,30 @@ export const MOCK_PROOFS: Record<string, ProofRecord> = {
   },
 };
 
+/** Buyer listings the matching agent returns for an open sell order. Mule proofs never list. */
+export const MOCK_MATCHED_BUYERS: MatchedBuyer[] = [
+  {
+    listingId: "LST-2041",
+    displayName: "Rohan V.",
+    bank: "HDFC Bank",
+    riskGroup: "Salaried",
+    maxInr: 250000,
+    passportCode: "ZKTLS-HDFC-9941",
+    verifiedAgo: "2m ago",
+    indicativeFeePct: 0.44,
+  },
+  {
+    listingId: "LST-2057",
+    displayName: "Ananya K.",
+    bank: "ICICI Bank",
+    riskGroup: "Thin",
+    maxInr: 60000,
+    passportCode: "ZKTLS-ICICI-4412",
+    verifiedAgo: "9m ago",
+    indicativeFeePct: 1.75,
+  },
+];
+
 export const MOCK_DECISIONS: DecisionEvent[] = [
   {
     id: "DEC-9115",
@@ -788,23 +857,24 @@ export const MOCK_DEMO_ACCOUNTS: DemoAccountRecord[] = [
   },
 ];
 
-export const MOCK_LIMITS_DATA: LimitsResponse = {
-  liveOnTestnet: [
-    "L0 Reclaim zkTLS bank attestation service (apps/evidence) signing EIP-712 PassAttestation, RiskFeatures, payment_match, and HoldAttestation",
-    "Hedera Consensus Service (HCS) audit topics and Hedera Token Service (HTS) test transfers",
-    "Cost-aware x402 USDC settlement for fraud-intelligence calls on Hedera testnet",
-    "Demo Bank (apps/demo-bank) hold placement, lifting, and Reclaim hold_demo verification",
-  ],
-  simulatedItems: [
-    "Simulated UPI payment rail and accelerated 10-minute demo cover windows (production window: 30–90 days)",
-    "Interactive web desk uses local mock state while apps/agents transitions from the 3-pool simulator to deployed single-firm Bloxchain Account contracts",
-    "Simulated bank hold notices for instant upfront payout and 20-day subrogation testing",
-  ],
-  architectureSummary:
-    "Taint Zero operates as a single governed underwriting firm (Treasury, Actuary, Recovery) rather than internal price-warring bots. Buyers prove banking provenance via Reclaim zkTLS, Actuary prices risk mathematically via (PD × LGD) + (r_cap × U²) + M_base under on-chain Bloxchain guardrails, routine trades settle autonomously while oversized actions wait in review-before-settle, and Recovery handles upfront claim payouts plus 20-day lien subrogation.",
-};
+/** A liquidity provider's stake. Earnings accrue from `since` at the pool APY. */
+export interface MockPoolStake {
+  depositedUsdc: number;
+  settledEarnedUsdc: number;
+  since: number;
+}
+
+export interface MockPoolState {
+  totalDepositsUsdc: number;
+  reservedUsdc: number;
+  premiums30dUsdc: number;
+  claimsPaid30dUsdc: number;
+  riskCaps: PoolRiskCap[];
+  stakes: Record<string, MockPoolStake>;
+}
 
 interface TaintZeroMockStore {
+  pool: MockPoolState;
   trades: TradeRecord[];
   quotes: QuoteRecord[];
   policies: PolicyRecord[];
@@ -823,6 +893,36 @@ interface TaintZeroMockStore {
 
 function createInitialMockStore(): TaintZeroMockStore {
   return {
+    pool: {
+      totalDepositsUsdc: 51666,
+      reservedUsdc: 10333,
+      premiums30dUsdc: 508,
+      claimsPaid30dUsdc: 278,
+      riskCaps: [
+        {
+          insurer: "sentinel",
+          name: "Sentinel",
+          stopLinePct: 60,
+          perTradeLimitInr: 200000,
+          utilizationPct: 14,
+        },
+        {
+          insurer: "vanguard",
+          name: "Vanguard",
+          stopLinePct: 75,
+          perTradeLimitInr: 250000,
+          utilizationPct: 22,
+        },
+        {
+          insurer: "alpha",
+          name: "Alpha",
+          stopLinePct: 85,
+          perTradeLimitInr: 300000,
+          utilizationPct: 31,
+        },
+      ],
+      stakes: {},
+    },
     trades: [
       {
         id: "TRD-9041",
@@ -1119,6 +1219,8 @@ const globalForStore = globalThis as typeof globalThis & {
 const store: TaintZeroMockStore =
   globalForStore.__taintZeroMockStore ??
   (globalForStore.__taintZeroMockStore = createInitialMockStore());
+// A store cached by an older dev-server build may predate newer slices.
+store.pool ??= createInitialMockStore().pool;
 
 export const MOCK_TRADES = store.trades;
 export const MOCK_QUOTES = store.quotes;
@@ -1128,6 +1230,7 @@ export const MOCK_GUARDRAILS_BY_POOL = store.guardrailsByPool;
 export const MOCK_APPROVAL_REQUESTS = store.approvals;
 export const MOCK_NOTIFICATIONS = store.notifications;
 export const MOCK_ACCOUNT_STATE = store.accountState;
+export const MOCK_POOL = store.pool;
 
 export function evaluateFirmUnderwriting(
   trade: TradeRecord,

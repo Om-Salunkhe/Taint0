@@ -1,15 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Plus, Shield, ArrowRight } from "lucide-react";
+import { Plus, ArrowRight } from "lucide-react";
 import { Link } from "@taintzero/ui";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
-import { AccountDrawer } from "@/components/shared/AccountDrawer";
+import { WalletButton } from "@/components/shared/WalletButton";
 import { headerVariants } from "@/lib/motion";
-import { useAccountState } from "@/lib/queries/account";
 import { useHeaderScroll } from "./useHeaderScroll";
 import {
   isMarketingRoute,
@@ -41,17 +40,11 @@ function isNavLinkActive(
 export function AppNavbar() {
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
-  const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
 
   const { scrolled, hidden } = useHeaderScroll(false);
 
-  const { data: accountData } = useAccountState();
-
   const isMarketing = isMarketingRoute(pathname);
   const navLinks = isMarketing ? MARKETING_NAV_LINKS : APP_NAV_LINKS;
-
-  const activeAccount = accountData?.activeAccount;
-  const roleLabel = activeAccount?.role === "buyer" ? "Buyer" : "Seller";
 
   return (
     <>
@@ -63,8 +56,8 @@ export function AppNavbar() {
           scrolled
             ? "border-tint/[0.08] bg-canvas/90 shadow-sm backdrop-blur-xl"
             : isMarketing
-              ? "border-tint/[0.05] bg-canvas/40 backdrop-blur-sm"
-              : "border-tint/[0.06] bg-canvas/75 backdrop-blur-sm"
+            ? "border-tint/[0.05] bg-canvas/40 backdrop-blur-sm"
+            : "border-tint/[0.06] bg-canvas/75 backdrop-blur-sm"
         }`}
       >
         <div className="relative mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 lg:px-8">
@@ -200,23 +193,7 @@ export function AppNavbar() {
                   }}
                   className="flex items-center gap-1.5 sm:gap-2"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setAccountDrawerOpen(true)}
-                    className={`border-tint/[0.08] bg-tint/[0.03] text-foreground-muted hover:border-tint/[0.16] hover:text-foreground flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors sm:px-3 ${FOCUS_RING}`}
-                    aria-label={`Active account: ${activeAccount?.label ?? roleLabel}`}
-                  >
-                    <Shield
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        activeAccount?.role === "buyer"
-                          ? "text-success-light"
-                          : "text-brand-muted"
-                      }`}
-                    />
-                    <span className="text-foreground font-mono text-[11px] font-semibold">
-                      {roleLabel}
-                    </span>
-                  </button>
+                  <WalletButton />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -267,12 +244,6 @@ export function AppNavbar() {
           </div>
         </div>
       </motion.header>
-
-      <AccountDrawer
-        isOpen={accountDrawerOpen}
-        onClose={() => setAccountDrawerOpen(false)}
-        accountData={accountData}
-      />
     </>
   );
 }

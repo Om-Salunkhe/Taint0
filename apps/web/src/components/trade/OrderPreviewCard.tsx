@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo } from "react";
-import { useWatch } from "react-hook-form";
 import {
   AnimatePresence,
   MotionConfig,
@@ -19,17 +18,21 @@ import {
   ArrowUpRight,
   Calendar,
   ChevronRight,
+  Coins,
+  Landmark,
   Lock,
   ShieldCheck,
   Timer,
   Wallet,
 } from "lucide-react";
-import type { TradeOrderFormValues } from "@/lib/schemas/trade";
-import { TRADE_BUILDER_CONFIG } from "@/lib/mock/data";
+import { underwriterTier } from "@/lib/pricing/cover";
 import { BrandLogo } from "@/components/shared/BrandLogo";
+import { formatCrypto, type JumpTarget } from "./create/formParts";
+import { useOrderQuote } from "./create/useOrderQuote";
+import { useTradeConfig } from "./create/TradeConfigContext";
 
 export interface OrderPreviewCardProps {
-  onJumpTo?: (target: "amount" | "window" | "upi") => void;
+  onJumpTo?: (target: JumpTarget) => void;
 }
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -89,7 +92,7 @@ function AnimatedNumber({
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
       }),
-    [decimals]
+    [decimals],
   );
 
   const mv = useMotionValue(reduce ? value : from ?? value);
@@ -105,7 +108,7 @@ function AnimatedNumber({
 
   const text = useTransform(
     mv,
-    (v) => `${prefix}${formatter.format(v)}${suffix}`
+    (v) => `${prefix}${formatter.format(v)}${suffix}`,
   );
 
   return <motion.span className={className}>{text}</motion.span>;
@@ -207,26 +210,41 @@ function DetailRow({
 }
 
 export function OrderPreviewCard({ onJumpTo }: OrderPreviewCardProps) {
-  const values = useWatch<TradeOrderFormValues>();
-  const config = TRADE_BUILDER_CONFIG;
+  const order = useOrderQuote();
+  const config = useTradeConfig();
 
-  const side = values.side ?? "sell";
-  const tokenSymbol = values.tokenSymbol ?? "USDT";
-  const inrAmount = Number(values.inrAmount) || 0;
-  const rate = Number(values.rate) || config.rateConfig.defaultRate;
-  const coverWindow = values.coverWindow ?? "90d";
-  const upiId = values.upiId?.trim() ?? "";
+  const { side, rate, token: tokenSymbol } = order;
+  const sell = order.side === "sell" ? order : null;
+  const upiId = sell?.upiId ?? "";
 
   const network = config.network;
   const payoutSlaLabel = config.protocolMeta.payoutSlaLabel;
-  const coverWindowOption = config.coverWindows.find(
-    (w) => w.value === coverWindow
-  );
+  const coverWindowOption = sell
+    ? config.coverWindows.find((w) => w.value === sell.coverWindow)
+    : undefined;
 
-  const hasAmount = inrAmount > 0;
-  const tokenAmount = hasAmount && rate > 0 ? inrAmount / rate : 0;
+  // Seller thinks in crypto, buyer in fiat: each sees their own currency first.
+  const crypto = {
+    decimals: 2,
+    suffix: ` ${tokenSymbol}`,
+    value: order.cryptoAmount,
+  };
+  const fiat = {
+    decimals: 0,
+    suffix: "",
+    value: order.side === "sell" ? order.quote.receiveInr : order.fiatAmount,
+  };
+  const primary =
+    order.side === "sell"
+      ? { ...crypto, prefix: "" }
+      : { ...fiat, prefix: "₹" };
+  const secondary =
+    order.side === "sell"
+      ? { ...fiat, prefix: "≈ ₹" }
+      : { ...crypto, prefix: "≈ " };
+
+  const hasAmount = primary.value > 0;
   const SideIcon = side === "sell" ? ArrowUpRight : ArrowDownLeft;
-  const inrDecimals = Number.isInteger(inrAmount) ? 0 : 2;
 
   const glowX = useSpring(100, { stiffness: 120, damping: 20 });
   const glowY = useSpring(0, { stiffness: 120, damping: 20 });
@@ -293,15 +311,13 @@ export function OrderPreviewCard({ onJumpTo }: OrderPreviewCardProps) {
             </div>
 
             <Swap
-              id={coverWindowOption ? `w-${coverWindowOption.badge}` : "empty"}
+              id={coverWindowOption ? `w-${coverWindowOption.badge}` : side}
             >
-              {coverWindowOption ? (
-                <span className="bg-on-brand/15 text-on-brand rounded-full px-2.5 py-0.5 text-xs font-medium backdrop-blur-sm sm:px-3 sm:py-1">
-                  Window · {coverWindowOption.badge}
-                </span>
-              ) : (
-                <DottedBar className="h-5 w-20 sm:h-6 sm:w-28" />
-              )}
+              <span className="bg-on-brand/15 text-on-brand rounded-full px-2.5 py-0.5 text-xs font-medium backdrop-blur-sm sm:px-3 sm:py-1">
+                {coverWindowOption
+                  ? `Window · ${coverWindowOption.badge}`
+                  : "Seller sets cover"}
+              </span>
             </Swap>
           </div>
         </motion.div>
@@ -351,10 +367,11 @@ export function OrderPreviewCard({ onJumpTo }: OrderPreviewCardProps) {
                 {hasAmount ? (
                   <span className="text-foreground text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
                     <AnimatedNumber
-                      key={inrDecimals}
-                      value={inrAmount}
-                      decimals={inrDecimals}
-                      prefix="₹"
+                      key={side}
+                      value={primary.value}
+                      decimals={primary.decimals}
+                      prefix={primary.prefix}
+                      suffix={primary.suffix}
                       from={0}
                     />
                   </span>
@@ -373,10 +390,11 @@ export function OrderPreviewCard({ onJumpTo }: OrderPreviewCardProps) {
                   <>
                     <span>
                       <AnimatedNumber
-                        value={tokenAmount}
-                        decimals={2}
-                        prefix="≈ "
-                        suffix={` ${tokenSymbol}`}
+                        key={side}
+                        value={secondary.value}
+                        decimals={secondary.decimals}
+                        prefix={secondary.prefix}
+                        suffix={secondary.suffix}
                         from={0}
                       />
                     </span>
@@ -399,24 +417,54 @@ export function OrderPreviewCard({ onJumpTo }: OrderPreviewCardProps) {
           <DetailRow
             icon={<Calendar className="h-4 w-4" />}
             label="Cover period"
-            onClick={() => onJumpTo?.("window")}
+            onClick={() => onJumpTo?.(sell ? "window" : "amount")}
           >
             <Swap
-              id={coverWindowOption ? `w-${coverWindow}` : "empty"}
+              id={sell ? `w-${sell.coverWindow}` : "buy"}
               className="gap-1.5"
             >
-              {coverWindowOption ? (
+              {sell && coverWindowOption ? (
                 <>
                   <span>{coverWindowOption.label}</span>
                   <span className="bg-tint/[0.08] text-foreground-muted rounded px-1.5 py-0.5 font-mono text-[11px] font-normal">
-                    {coverWindow}
+                    {sell.quote.premiumPct}%
                   </span>
                 </>
               ) : (
-                <DottedBar className="h-4 w-20 sm:w-24" />
+                <span className="text-foreground-secondary text-xs">
+                  Set by seller
+                </span>
               )}
             </Swap>
           </DetailRow>
+
+          {sell && (
+            <>
+              <DetailRow
+                icon={<Landmark className="h-4 w-4" />}
+                label="Underwriter"
+                onClick={() => onJumpTo?.("underwriter")}
+              >
+                <Swap id={`u-${sell.underwriter}`}>
+                  {underwriterTier(config.pricing, sell.underwriter)?.name ??
+                    sell.underwriter}
+                </Swap>
+              </DetailRow>
+              <DetailRow
+                icon={<Coins className="h-4 w-4" />}
+                label={
+                  sell.premiumSource === "deduct"
+                    ? "Premium · deducted"
+                    : "Premium · from wallet"
+                }
+                onClick={() => onJumpTo?.("underwriter")}
+              >
+                <span className="font-mono text-xs tabular-nums">
+                  {formatCrypto(sell.quote.premiumCrypto)} {tokenSymbol}
+                </span>
+              </DetailRow>
+            </>
+          )}
         </div>
 
         <motion.div
@@ -441,10 +489,14 @@ export function OrderPreviewCard({ onJumpTo }: OrderPreviewCardProps) {
             <DetailRow
               icon={<Wallet className="h-4 w-4" />}
               label={side === "buy" ? "Pay INR to" : "UPI payout to"}
-              onClick={() => onJumpTo?.("upi")}
+              onClick={() => onJumpTo?.(sell ? "upi" : "amount")}
             >
-              <Swap id={upiId ? `upi-${upiId}` : "empty"}>
-                {upiId ? (
+              <Swap id={upiId ? `upi-${upiId}` : side}>
+                {side === "buy" ? (
+                  <span className="text-foreground-secondary text-xs">
+                    Seller&apos;s UPI QR, after match
+                  </span>
+                ) : upiId ? (
                   <span className="max-w-[130px] truncate font-mono text-xs sm:max-w-[160px]">
                     {upiId}
                   </span>

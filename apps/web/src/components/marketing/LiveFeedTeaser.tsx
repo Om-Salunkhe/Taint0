@@ -5,9 +5,12 @@ import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { Link } from "@taintzero/ui";
 import { fadeInUp, TRANSITIONS } from "@/lib/motion";
-import { MOCK_FIRM_FEED_TEASER } from "@/lib/mock/data";
+import { useFirmOverview } from "@/lib/queries/firm";
 
 export function LiveFeedTeaser() {
+  const { data: firm } = useFirmOverview();
+  const feed = firm?.feedTeaser ?? [];
+
   return (
     <section className="border-tint/[0.06] relative z-10 w-full py-20">
       <motion.div
@@ -51,7 +54,7 @@ export function LiveFeedTeaser() {
         className="border-tint/[0.06] bg-tint/[0.015] mt-8 overflow-hidden rounded-xl border"
       >
         <div className="divide-tint/[0.04] divide-y">
-          {MOCK_FIRM_FEED_TEASER.map((ev) => (
+          {feed.map((ev) => (
             <div
               key={ev.id}
               className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:px-6"

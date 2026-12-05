@@ -1,11 +1,9 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useRef } from "react";
 import { motion, useScroll, useTransform, useSpring } from "framer-motion";
-import { Drawer, Link } from "@taintzero/ui";
+import { Link } from "@taintzero/ui";
 import { BrandLogo } from "@/components/shared/BrandLogo";
-import { MOCK_LIMITS_DATA } from "@/lib/mock/data";
-import { CheckCircle2, AlertTriangle, Layers } from "lucide-react";
 
 interface FooterLinkItem {
   label: string;
@@ -47,7 +45,6 @@ const FOOTER_COLUMNS: FooterColumn[] = [
 
 export function Footer() {
   const containerRef = useRef<HTMLElement | null>(null);
-  const [limitsOpen, setLimitsOpen] = useState(false);
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
@@ -88,14 +85,6 @@ export function Footer() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setLimitsOpen(true)}
-                className="border-tint/[0.08] bg-tint/[0.03] text-foreground-muted hover:bg-tint/[0.06] hover:text-foreground inline-flex h-10 items-center justify-center rounded-lg border px-4 text-xs font-medium transition-colors"
-              >
-                Prototype Limits & Disclosures
-              </button>
-
               <Link
                 href="/agents/info"
                 animated={false}
@@ -158,50 +147,6 @@ export function Footer() {
           <div className="from-canvas via-canvas/80 pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t to-transparent" />
         </div>
       </footer>
-
-      <Drawer
-        isOpen={limitsOpen}
-        onClose={() => setLimitsOpen(false)}
-        title="Protocol Limits & Prototype Architecture"
-        description="Transparency report: what is live versus simulated"
-        width="lg"
-      >
-        <div className="space-y-6 text-xs">
-          <div className="border-success/20 bg-success/[0.04] space-y-3 rounded-xl border p-4">
-            <div className="text-success-light flex items-center gap-2 font-semibold">
-              <CheckCircle2 className="h-4 w-4" />
-              <span>Live & Implemented</span>
-            </div>
-            <ul className="text-foreground-muted space-y-2">
-              {MOCK_LIMITS_DATA.liveOnTestnet.map((item, idx) => (
-                <li key={idx}>• {item}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="border-warning/20 bg-warning/[0.04] space-y-3 rounded-xl border p-4">
-            <div className="text-warning-light flex items-center gap-2 font-semibold">
-              <AlertTriangle className="h-4 w-4" />
-              <span>Simulated / In Transition</span>
-            </div>
-            <ul className="text-foreground-muted space-y-2">
-              {MOCK_LIMITS_DATA.simulatedItems.map((item, idx) => (
-                <li key={idx}>• {item}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="border-tint/[0.06] bg-tint/[0.02] space-y-2 rounded-xl border p-4">
-            <div className="text-brand-muted flex items-center gap-2 font-semibold">
-              <Layers className="h-4 w-4" />
-              <span>System Stack Architecture</span>
-            </div>
-            <p className="text-muted font-sans leading-relaxed">
-              {MOCK_LIMITS_DATA.architectureSummary}
-            </p>
-          </div>
-        </div>
-      </Drawer>
     </>
   );
 }

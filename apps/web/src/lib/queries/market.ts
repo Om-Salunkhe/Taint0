@@ -4,15 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import type {
   DecisionEvent,
   DecisionFeedResponse,
-  LimitsResponse,
   MarketOverviewResponse,
 } from "@taintzero/types";
-import {
-  MOCK_DECISIONS,
-  MOCK_LIMITS_DATA,
-  MOCK_MARKET_STATS,
-  MOCK_UNDERWRITERS,
-} from "@/lib/mock/data";
 
 export interface FeedFilters {
   search?: string;
@@ -27,16 +20,8 @@ export function useMarketOverview() {
     queryKey: ["market", "overview"],
     queryFn: async () => {
       const res = await fetch("/api/agents");
-      if (!res.ok) {
-        return {
-          stats: MOCK_MARKET_STATS,
-          pools: MOCK_UNDERWRITERS,
-        };
-      }
-      const data = (await res.json()) as {
-        stats: typeof MOCK_MARKET_STATS;
-        pools: typeof MOCK_UNDERWRITERS;
-      };
+      if (!res.ok) throw new Error("Failed to load market overview");
+      const data = (await res.json()) as MarketOverviewResponse;
       return {
         stats: data.stats,
         pools: data.pools,
@@ -51,12 +36,7 @@ export function useLiveDecisionFeed(filters: FeedFilters = {}, isLive = true) {
     queryKey: ["market", "feed", filters],
     queryFn: async () => {
       const res = await fetch("/api/agents");
-      if (!res.ok) {
-        return {
-          events: MOCK_DECISIONS.slice(0, filters.limit ?? 50),
-          total: MOCK_DECISIONS.length,
-        };
-      }
+      if (!res.ok) throw new Error("Failed to load decision feed");
       const data = (await res.json()) as {
         decisions: DecisionEvent[];
       };
@@ -67,13 +47,5 @@ export function useLiveDecisionFeed(filters: FeedFilters = {}, isLive = true) {
       };
     },
     refetchInterval: isLive ? 4000 : false,
-  });
-}
-
-export function useLimitsData() {
-  return useQuery<LimitsResponse>({
-    queryKey: ["limits"],
-    queryFn: async () => MOCK_LIMITS_DATA,
-    staleTime: Infinity,
   });
 }

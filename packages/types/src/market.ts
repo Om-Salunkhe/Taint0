@@ -159,3 +159,38 @@ export interface FirmFeedTeaserEvent {
   time: string;
   approved: boolean;
 }
+
+/** The firm's three departments, their guardrails and a short decision feed. */
+export interface FirmOverviewResponse {
+  departments: FirmDepartmentInfo[];
+  guardrailMatrix: FirmGuardrailMatrix;
+  feedTeaser: FirmFeedTeaserEvent[];
+}
+
+/** One insurer's slice of the shared underwriter balance sheet. */
+export interface PoolRiskCap {
+  insurer: "sentinel" | "vanguard" | "alpha";
+  name: string;
+  /** Utilization at which this insurer stops quoting. */
+  stopLinePct: number;
+  perTradeLimitInr: number;
+  utilizationPct: number;
+}
+
+export interface PoolPosition {
+  depositedUsdc: number;
+  earnedUsdc: number;
+  sharePct: number;
+}
+
+export interface PoolOverviewResponse {
+  totalDepositsUsdc: number;
+  reservedUsdc: number;
+  utilizationPct: number;
+  apyPct: number;
+  premiums30dUsdc: number;
+  claimsPaid30dUsdc: number;
+  riskCaps: PoolRiskCap[];
+  /** Null until the user has deposited. */
+  position: PoolPosition | null;
+}

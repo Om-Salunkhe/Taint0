@@ -4,12 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ClaimRecord,
   CoverWindowOption,
+  MatchedBuyer,
   PolicyRecord,
   ProofRecord,
   QuoteRecord,
   TradeBuilderConfig,
+  TradeCoverTerms,
   TradeRecord,
-  TradeSide,
 } from "@taintzero/types";
 
 export interface TradeDetailResponse {
@@ -19,20 +20,29 @@ export interface TradeDetailResponse {
   muleProof: ProofRecord;
   policy: PolicyRecord | null;
   claim: ClaimRecord | null;
+  /** AI-matched, zkTLS-verified buyers. Only filled for open sell orders. */
+  matches: MatchedBuyer[];
   protocolMeta: TradeBuilderConfig["protocolMeta"];
 }
 
-export interface CreateTradeInput {
-  side?: TradeSide;
-  sellerId?: string;
-  sellerName?: string;
-  buyerId?: string;
-  amountInr: number;
-  rate: number;
-  coverWindow: CoverWindowOption;
+interface CreateTradeBase {
+  sellerId: string;
+  sellerName: string;
   tokenSymbol: "USDT" | "USDC";
-  upiId: string;
+  amountInr: number;
+  /** Crypto the buyer receives. */
+  amountCrypto: number;
+  rate: number;
 }
+
+export type CreateTradeInput =
+  | (CreateTradeBase & {
+      side: "sell";
+      coverWindow: CoverWindowOption;
+      upiId: string;
+      cover: TradeCoverTerms;
+    })
+  | (CreateTradeBase & { side: "buy"; buyerId: string });
 
 export interface TradeActionInput {
   tradeId: string;
