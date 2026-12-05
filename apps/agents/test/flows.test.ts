@@ -293,6 +293,18 @@ assert.ok(contracts.called('releaseLocked').length >= 1);
 assert.equal(buyer.get('tz-f3')!.lockReleased, true);
 (contracts.chain as unknown as { lockedOf: () => Promise<typeof lockState> }).lockedOf = async () => ({ amount: 0n, releasableAt: 0 });
 
+// ---- The buyer agent starts a trade on a registration proof: no new sign-in, same request ----
+trades.set('reg-r1', signedTrade('reg-r1', 100, ROWS.salaried, '30123456799', buyerWallet.address, seller.wallet));
+scripted.push(successProof('pass_sbi'));
+const regProof = await stub.startProof('reg-r1', { check: 'pass_sbi', amountInr: 100 });
+const proofsBefore = stub.started.length;
+const fromProof = await buyer.startTradeFromProof({ tradeId: 'reg-r1', proof: { id: regProof.id, url: regProof.verificationUrl }, amountInr: 100, amountUsdc: 1, coverHours: 3 });
+assert.equal(fromProof.verificationUrl, undefined);
+await until(() => buyer.get('reg-r1')?.phase === 'requested', 'request posted from the registration proof');
+assert.equal(stub.started.length, proofsBefore, 'no new bank proof started');
+assert.equal(posted('requests', 'reg-r1').length, 1);
+await assert.rejects(buyer.startTradeFromProof({ tradeId: 'reg-r1', proof: { id: regProof.id, url: '' }, amountInr: 100, amountUsdc: 1, coverHours: 3 }), /already uses/);
+
 // ---- Margins: the insurer's sweep withdraws what is owed, and nothing when nothing is ----
 const insurer = new Insurer({ cfg, key: 'sentinel', store: memoryStore(), chain: contracts.chain, log: () => {} } as unknown as ConstructorParameters<typeof Insurer>[0]);
 await insurer.sweep();

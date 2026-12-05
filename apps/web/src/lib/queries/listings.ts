@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import type { BuyerListing, BuyerMatch, CreateListingInput, CreateListingResponse } from "@taintzero/types";
+import type { BuyerListing, BuyerMatch, CreateListingInput, CreateListingResponse, CreateTradeResponse } from "@taintzero/types";
 import { getJson, getPage, newIdempotencyKey, poll, postJson } from "./http";
 
 export function useListings() {
@@ -36,6 +36,24 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 type Sale = { amountUsdc: number; coverPct: number; coverHours: number };
+
+type MatchedTrade = Omit<CreateTradeResponse, "verificationUrl"> & { verificationUrl?: string };
+
+/** The seller picks a listed buyer: starts the trade in that buyer's wallet, at the buyer's price. */
+export function useTradeWithBuyer() {
+  const queryClient = useQueryClient();
+  return useMutation<MatchedTrade, Error, { listingId: string; amountUsdc: number; coverHours: number; coverPct?: number }>({
+    mutationFn: ({ listingId, ...sale }) =>
+      postJson(`/api/matches/${encodeURIComponent(listingId)}/trade`, sale, "Could not start the trade with this buyer", {
+        idempotencyKey: newIdempotencyKey(),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["matches"] });
+      void queryClient.invalidateQueries({ queryKey: ["listings"] });
+      void queryClient.invalidateQueries({ queryKey: ["trades", "list"] });
+    },
+  });
+}
 
 /**
  * The best listed buyers for a sale; only asked when the form has a sale to match, and only once typing pauses, so

@@ -171,6 +171,39 @@ export class Buyer {
     return { tradeId, verificationUrl: p.verificationUrl, amountInr, amountUsdc: Number(sale.amountMicro) / 1e6, reduced: sale.reduced };
   }
 
+  /**
+   * Starts a trade on a bank proof the buyer already gave: a registration under 30 minutes old that names this seller,
+   * for exactly this rupee amount. The trade takes the registration's ID, which the signed pass is bound to, so no new
+   * bank sign-in is needed. The contracts still check the pass is fresh, for this trade, buyer and seller, and unused.
+   */
+  async startTradeFromProof(input: {
+    tradeId: string;
+    proof: { id: string; url: string };
+    amountInr: number;
+    amountUsdc: number;
+    coverHours: number;
+    buyerWallet?: string;
+    seller?: string;
+  }) {
+    if (this.get(input.tradeId)) throw new Error('a trade already uses this bank proof');
+    const external = input.buyerWallet && input.buyerWallet.toLowerCase() !== this.wallet.toLowerCase() ? input.buyerWallet : undefined;
+    const t: BuyerTrade = {
+      tradeId: input.tradeId,
+      phase: 'proving',
+      amountInr: input.amountInr,
+      amountMicroUsdc: BigInt(Math.round(input.amountUsdc * 1_000_000)).toString(),
+      coverSeconds: Math.round(input.coverHours * 3600),
+      seller: input.seller ?? this.d.cfg.accounts.seller.id,
+      ...(external ? { externalWallet: external } : {}),
+      passProof: { id: input.proof.id, url: input.proof.url, status: 'success' },
+      notes: [],
+    };
+    this.note(t, "using the buyer's registration bank proof (under 30 minutes old); no new sign-in");
+    this.save(t);
+    void this.finishPass(input.tradeId).catch((err) => this.d.log(`[buyer] ${input.tradeId} bank proof failed: ${err.message}`));
+    return { tradeId: input.tradeId, verificationUrl: undefined as string | undefined, amountInr: input.amountInr, amountUsdc: input.amountUsdc, reduced: false };
+  }
+
   /** Waits for the bank proof, checks it, then posts the request and the pass's hash. Exposed for tests. */
   async finishPass(tradeId: string) {
     const { evidence, cfg } = this.d;

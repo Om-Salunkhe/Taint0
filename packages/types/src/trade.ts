@@ -270,6 +270,15 @@ export interface BuyerMatch {
   group: RiskGroup;
   coverPct: number;
   /** The formula's starting fee from the cheapest insurer; the real fee comes from the signed quote. */
-  fee: { insurer: InsurerKey; feeBps: number };
+  fee: { insurer: InsurerKey; feeBps: number; lockBps?: number };
+  /** Every insurer's indicative terms for this buyer, or why it won't cover them. */
+  offers?: BuyerOffer[];
+  /** The buyer's registration proof can serve the trade (under 30 minutes old): no second bank sign-in. */
+  proofFresh?: boolean;
   netPaisePerUsdc: number;
 }
+
+/** One insurer's indicative terms for a listed buyer: cover, premium and buyer lock in bps, or why not. */
+export type BuyerOffer =
+  | { insurer: InsurerKey; coverPct: number; feeBps: number; lockBps: number }
+  | { insurer: InsurerKey; refused: string };

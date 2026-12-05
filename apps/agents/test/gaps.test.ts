@@ -128,6 +128,38 @@ assert.equal(matcher.get(l3)!.tradeId, matcher.offer(offer.offerId)!.tradeId);
 assert.deepEqual(matcher.get(l3)!.notifications.map((n) => n.kind), ['listed', 'fee_paid', 'matched']);
 await assert.rejects(matcher.addOffer({ amountUsdc: 1, coverPct: 90, coverHours: 1 }), /cover must be one of/);
 
+// ---- A registration under 30 minutes old serves the trade: no second bank sign-in ----
+const reuseCalls: Record<string, unknown>[] = [];
+const sellerWalletAddr = new Wallet(cfg.accounts.seller.key).address;
+const reuser = new Matcher({
+  cfg, store, evidence: stub as unknown as EvidenceClient, pools, chain: contracts.chain,
+  buyer: { ...fakeBuyer, startTradeFromProof: async (input: Record<string, unknown>) => { reuseCalls.push(input); return { tradeId: input.tradeId as string, amountInr: input.amountInr as number, amountUsdc: input.amountUsdc as number, reduced: false }; } } as unknown as Buyer,
+  seller: { setCoverChoice: () => ({}), wallet: sellerWalletAddr } as unknown as Seller,
+  log: () => {}, post: async () => ({ ok: true }),
+});
+scripted.push(passed);
+const regFresh = await reuser.register({ amountInr: 100, pricePaisePerUsdc: 10_000, buyerWallet: ownWallet });
+assert.equal(stub.started.at(-1)!.body.sellerWallet, sellerWalletAddr, 'the registration proof names the seller');
+trades.set(regFresh.listingId, signedTrade(regFresh.listingId, 100, ROWS.salaried, '30123456711', ownWallet, sellerWalletAddr));
+await reuser.finish(regFresh.listingId);
+assert.ok((reuser.get(regFresh.listingId)!.passExpiresAt ?? 0) > Date.now() / 1000, 'the pass expiry is kept');
+const board = await reuser.matches({ amountUsdc: 1, coverPct: 100, coverSeconds: 3 * 3600 }, undefined, (l) => l.listingId === regFresh.listingId);
+assert.equal(board[0].proofFresh, true);
+assert.deepEqual(board[0].offers!.map((o) => ('refused' in o ? o.insurer + ':no' : o.insurer + ':' + o.coverPct)), ['sentinel:100', 'vanguard:100', 'alpha:100'], 'every insurer’s terms');
+const before = startedTrades.length;
+const reused = await reuser.startFromMatch(regFresh.listingId, { amountUsdc: 1, coverHours: 3 });
+assert.equal(reused.tradeId, regFresh.listingId, 'the trade takes the registration’s ID, which the pass is bound to');
+assert.equal(reuseCalls.length, 1);
+assert.equal(startedTrades.length, before, 'no new bank proof');
+assert.equal(reuser.get(regFresh.listingId)!.notifications.at(-1)!.url, undefined, 'nothing to sign in to');
+// A different amount, or an old proof, means a new bank proof for the trade.
+scripted.push(passed);
+const regOther = await reuser.register({ amountInr: 500, pricePaisePerUsdc: 10_000, buyerWallet: ownWallet });
+trades.set(regOther.listingId, signedTrade(regOther.listingId, 500, ROWS.salaried, '30123456712', ownWallet, sellerWalletAddr));
+await reuser.finish(regOther.listingId);
+await reuser.startFromMatch(regOther.listingId, { amountUsdc: 1, coverHours: 3 });
+assert.equal(startedTrades.length, before + 1, '₹100 of a ₹500 registration: a new proof');
+
 // ---- 4. The buyer's agent with a matched buyer's own wallet: it never signs for that wallet ----
 const buyerAgent = new Buyer({
   cfg, store, evidence: stub as unknown as EvidenceClient, chain: contracts.chain,
