@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
+import type { CreateTradeInput } from "@/lib/queries/trades";
 import type {
   ClaimRecord,
-  CoverWindowOption,
+  MatchedBuyer,
   PolicyRecord,
   TradeRecord,
-  TradeSide,
 } from "@taintzero/types";
 import {
   MOCK_TRADES,
@@ -13,20 +13,25 @@ import {
   MOCK_POLICIES,
   MOCK_CLAIMS,
   MOCK_DECISIONS,
+  MOCK_DEMO_ACCOUNTS,
+  MOCK_MATCHED_BUYERS,
   TRADE_BUILDER_CONFIG,
   evaluateFirmUnderwriting,
 } from "@/lib/mock/data";
 
-interface CreateTradeBody {
-  side?: TradeSide;
-  sellerId?: string;
-  sellerName?: string;
-  buyerId?: string;
-  amountInr: number | string;
-  rate?: number | string;
-  coverWindow?: CoverWindowOption;
-  tokenSymbol?: "USDT" | "USDC";
-  upiId: string;
+/** Demo seller's UPI ID: a buy order pays whichever seller fills it. */
+const DEMO_SELLER_UPI = "rajesh@okhdfcbank";
+
+/** Sentinel only covers salaried buyers; the other insurers cover every listed group. */
+function matchesFor(trade: TradeRecord): MatchedBuyer[] {
+  const isOpenSell =
+    trade.side !== "buy" && trade.status === "Awaiting Bank Check";
+  if (!isOpenSell) return [];
+  return MOCK_MATCHED_BUYERS.filter(
+    (m) =>
+      m.maxInr >= trade.amountInr &&
+      (trade.cover?.underwriter !== "sentinel" || m.riskGroup === "Salaried"),
+  );
 }
 
 interface PatchTradeBody {
@@ -61,6 +66,7 @@ function buildTradeDetailPayload(trade: TradeRecord) {
     muleProof: MOCK_PROOFS["ZKTLS-RENTED-MULE"]!,
     policy,
     claim,
+    matches: matchesFor(trade),
     protocolMeta: TRADE_BUILDER_CONFIG.protocolMeta,
   };
 }
@@ -93,32 +99,32 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as CreateTradeBody;
-    const amountInr = Number(body.amountInr ?? 9000);
-    const rate = Number(
-      body.rate ?? TRADE_BUILDER_CONFIG.rateConfig.defaultRate,
-    );
+    const body = (await request.json()) as CreateTradeInput;
     const tradeId = `TRD-${Math.floor(1000 + Math.random() * 9000)}`;
-    const side: TradeSide = body.side === "buy" ? "buy" : "sell";
+    const buyer =
+      body.side === "buy"
+        ? MOCK_DEMO_ACCOUNTS.find((a) => a.id === body.buyerId)
+        : undefined;
 
     const newTrade: TradeRecord = {
       id: tradeId,
-      side,
-      sellerId: body.sellerId ?? "0.0.482910",
-      sellerName: body.sellerName ?? "Rajesh Kumar",
-      buyerId: side === "buy" ? (body.buyerId ?? "0.0.491022") : undefined,
-      buyer: side === "buy" ? "Ananya Kapoor" : "Awaiting buyer",
+      side: body.side,
+      sellerId: body.sellerId,
+      sellerName: body.sellerName,
+      buyerId: buyer?.id,
+      buyer: buyer?.legalName ?? "Awaiting buyer",
       buyerEns: "",
-      amountInr,
-      amountUsdt: Number((amountInr / rate).toFixed(2)),
-      tokenSymbol: body.tokenSymbol ?? "USDT",
-      rate,
-      coverWindow: body.coverWindow ?? "90d",
+      amountInr: Math.round(body.amountInr),
+      amountUsdt: body.amountCrypto,
+      tokenSymbol: body.tokenSymbol,
+      rate: body.rate,
+      coverWindow: body.side === "sell" ? body.coverWindow : "90d",
+      cover: body.side === "sell" ? body.cover : undefined,
       status: "Awaiting Bank Check",
-      action: "Verify bank",
+      action: body.side === "sell" ? "Pick a buyer" : "Verify bank",
       createdAt: Date.now(),
       updated: "Just now",
-      upiId: body.upiId.trim(),
+      upiId: body.side === "sell" ? body.upiId.trim() : DEMO_SELLER_UPI,
       upiReference: `${tradeId}-TAINTZERO`,
     };
 

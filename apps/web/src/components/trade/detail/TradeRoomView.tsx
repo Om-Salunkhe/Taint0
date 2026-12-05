@@ -13,6 +13,7 @@ import { useAccountState } from "@/lib/queries/account";
 import { BankCheckStep } from "./BankCheckStep";
 import { ClaimAndDisputeStep } from "./ClaimAndDisputeStep";
 import { EscrowSettlementStep } from "./EscrowSettlementStep";
+import { MatchedBuyersStep } from "./MatchedBuyersStep";
 import { QuoteOutcomeStep } from "./QuoteOutcomeStep";
 import { ReceiptDrawer } from "./ReceiptDrawer";
 import { ShieldActiveStep } from "./ShieldActiveStep";
@@ -66,9 +67,16 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
     );
   }
 
-  const { trade, policy, claim, protocolMeta } = data;
+  const { trade, policy, claim, matches, protocolMeta } = data;
   const activeRole = accountData?.activeAccount.role ?? "seller";
   const isBuyerRole = activeRole === "buyer";
+  // Claims and the bank dispute letter belong to the seller only.
+  const isClaimStage =
+    trade.status === "Claim Paid" ||
+    (trade.status === "Settled" && showHoldForm);
+  const showShieldStep = isBuyerRole
+    ? trade.status === "Settled" || trade.status === "Claim Paid"
+    : trade.status === "Settled" && !showHoldForm;
 
   const runAction = async (
     title: string,
@@ -162,7 +170,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
         void runAction(`Release ${trade.tokenSymbol}`, "release_escrow");
       },
     });
-  } else if (trade.status === "Settled") {
+  } else if (trade.status === "Settled" && !isBuyerRole) {
     quickActions.push({
       label: "Simulate Hold",
       tone: "danger",
@@ -186,18 +194,31 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
-          {trade.status === "Awaiting Bank Check" && (
-            <BankCheckStep
-              trade={trade}
-              isBuyerRole={isBuyerRole}
-              isPending={tradeAction.isPending}
-              onVerifyBank={(passportCode) => {
-                void runAction("Verify Bank Account", "submit_passport", {
-                  passportCode,
-                });
-              }}
-            />
-          )}
+          {trade.status === "Awaiting Bank Check" &&
+            (isBuyerRole ? (
+              <BankCheckStep
+                trade={trade}
+                isPending={tradeAction.isPending}
+                onVerifyBank={(passportCode) => {
+                  void runAction("Verify Bank Account", "submit_passport", {
+                    passportCode,
+                  });
+                }}
+              />
+            ) : (
+              <MatchedBuyersStep
+                trade={trade}
+                matches={matches}
+                isPending={tradeAction.isPending}
+                onAccept={(match) => {
+                  void runAction(
+                    `Accept ${match.displayName}`,
+                    "submit_passport",
+                    { passportCode: match.passportCode },
+                  );
+                }}
+              />
+            ))}
 
           {(trade.status === "Quote Ready" ||
             trade.status === "Pending Approval" ||
@@ -234,7 +255,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
             />
           )}
 
-          {trade.status === "Settled" && !showHoldForm && (
+          {showShieldStep && (
             <ShieldActiveStep
               trade={trade}
               isBuyerRole={isBuyerRole}
@@ -242,8 +263,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
             />
           )}
 
-          {(trade.status === "Claim Paid" ||
-            (trade.status === "Settled" && showHoldForm)) && (
+          {isClaimStage && !isBuyerRole && (
             <ClaimAndDisputeStep
               trade={trade}
               claim={claim}

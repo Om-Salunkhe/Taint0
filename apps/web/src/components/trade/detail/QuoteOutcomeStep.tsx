@@ -10,7 +10,9 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { Link } from "@taintzero/ui";
-import type { TradeRecord } from "@taintzero/types";
+import type { TradeCoverTerms, TradeRecord } from "@taintzero/types";
+import { underwriterTier } from "@/lib/pricing/cover";
+import { useTradeBuilderConfig } from "@/lib/queries/config";
 
 export interface QuoteOutcomeStepProps {
   trade: TradeRecord;
@@ -114,6 +116,7 @@ export function QuoteOutcomeStep({
           You receive ₹{trade.amountInr.toLocaleString("en-IN")} · Covered up to
           ₹{trade.amountInr.toLocaleString("en-IN")}
         </p>
+        {trade.cover && <CoverTermsLine trade={trade} cover={trade.cover} />}
       </div>
 
       {isBuyerRole ? (
@@ -146,5 +149,29 @@ export function QuoteOutcomeStep({
         </button>
       )}
     </section>
+  );
+}
+
+function CoverTermsLine({
+  trade,
+  cover,
+}: {
+  trade: TradeRecord;
+  cover: TradeCoverTerms;
+}) {
+  const { data: config } = useTradeBuilderConfig();
+  const { min, max } = cover.buyerLockPct;
+  const underwriterName =
+    (config && underwriterTier(config.pricing, cover.underwriter)?.name) ??
+    cover.underwriter;
+  return (
+    <p className="text-muted text-xs tabular-nums">
+      {underwriterName} · {cover.premiumCrypto} {trade.tokenSymbol} premium{" "}
+      {cover.premiumSource === "deduct"
+        ? "deducted from the sale"
+        : "paid from your wallet"}{" "}
+      · buyer lock {min === max ? `${min}%` : `${min}–${max}%`} for{" "}
+      {trade.coverWindow}
+    </p>
   );
 }

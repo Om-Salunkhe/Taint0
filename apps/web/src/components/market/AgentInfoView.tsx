@@ -27,10 +27,7 @@ import {
   getUnderwriterAgentColor,
   getUnderwriterAgentKey,
 } from "@/lib/agents/models";
-import {
-  MOCK_FIRM_DEPARTMENTS,
-  MOCK_FIRM_GUARDRAIL_MATRIX,
-} from "@/lib/mock/data";
+import { useFirmOverview } from "@/lib/queries/firm";
 import { useAgentsDashboard } from "@/lib/queries/agents";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -455,6 +452,8 @@ function FirmDepartmentScroller({
 
 export function AgentInfoView() {
   const { data, isLoading, isError, refetch } = useAgentsDashboard();
+  const { data: firm } = useFirmOverview();
+  const matrix = firm?.guardrailMatrix;
 
   if (isLoading) {
     return (
@@ -510,7 +509,7 @@ export function AgentInfoView() {
         </Link>
       </header>
 
-      <FirmDepartmentScroller departments={MOCK_FIRM_DEPARTMENTS} />
+      <FirmDepartmentScroller departments={firm?.departments ?? []} />
 
       <section className="border-line space-y-6 border-t pt-12">
         <div className="space-y-1.5">
@@ -524,57 +523,57 @@ export function AgentInfoView() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="border-success/25 bg-surface space-y-4 rounded-2xl border p-6">
-            <div className="space-y-1">
-              <Tag variant="success" size="sm" dot>
-                Auto-Settled
-              </Tag>
-              <h3 className="text-foreground pt-1 text-base font-semibold">
-                {MOCK_FIRM_GUARDRAIL_MATRIX.autonomous.title}
-              </h3>
-              <p className="text-muted text-xs leading-relaxed">
-                {MOCK_FIRM_GUARDRAIL_MATRIX.autonomous.description}
-              </p>
+        {matrix && (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div className="border-success/25 bg-surface space-y-4 rounded-2xl border p-6">
+              <div className="space-y-1">
+                <Tag variant="success" size="sm" dot>
+                  Auto-Settled
+                </Tag>
+                <h3 className="text-foreground pt-1 text-base font-semibold">
+                  {matrix.autonomous.title}
+                </h3>
+                <p className="text-muted text-xs leading-relaxed">
+                  {matrix.autonomous.description}
+                </p>
+              </div>
+              <ul className="space-y-2.5 text-xs">
+                {matrix.autonomous.rules.map((rule) => (
+                  <li key={rule} className="flex items-start gap-2.5">
+                    <CheckCircle2 className="text-success-light mt-0.5 h-4 w-4 shrink-0" />
+                    <span className="text-foreground-secondary leading-relaxed">
+                      {rule}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="space-y-2.5 text-xs">
-              {MOCK_FIRM_GUARDRAIL_MATRIX.autonomous.rules.map((rule) => (
-                <li key={rule} className="flex items-start gap-2.5">
-                  <CheckCircle2 className="text-success-light mt-0.5 h-4 w-4 shrink-0" />
-                  <span className="text-foreground-secondary leading-relaxed">
-                    {rule}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
 
-          <div className="border-warning/25 bg-surface space-y-4 rounded-2xl border p-6">
-            <div className="space-y-1">
-              <Tag variant="warning" size="sm" dot>
-                Held for Co-Sign
-              </Tag>
-              <h3 className="text-foreground pt-1 text-base font-semibold">
-                {MOCK_FIRM_GUARDRAIL_MATRIX.reviewBeforeSettle.title}
-              </h3>
-              <p className="text-muted text-xs leading-relaxed">
-                {MOCK_FIRM_GUARDRAIL_MATRIX.reviewBeforeSettle.description}
-              </p>
-            </div>
-            <ul className="space-y-2.5 text-xs">
-              {MOCK_FIRM_GUARDRAIL_MATRIX.reviewBeforeSettle.rules.map(
-                (rule) => (
+            <div className="border-warning/25 bg-surface space-y-4 rounded-2xl border p-6">
+              <div className="space-y-1">
+                <Tag variant="warning" size="sm" dot>
+                  Held for Co-Sign
+                </Tag>
+                <h3 className="text-foreground pt-1 text-base font-semibold">
+                  {matrix.reviewBeforeSettle.title}
+                </h3>
+                <p className="text-muted text-xs leading-relaxed">
+                  {matrix.reviewBeforeSettle.description}
+                </p>
+              </div>
+              <ul className="space-y-2.5 text-xs">
+                {matrix.reviewBeforeSettle.rules.map((rule) => (
                   <li key={rule} className="flex items-start gap-2.5">
                     <Lock className="text-warning-light mt-0.5 h-4 w-4 shrink-0" />
                     <span className="text-foreground-secondary leading-relaxed">
                       {rule}
                     </span>
                   </li>
-                ),
-              )}
-            </ul>
+                ))}
+              </ul>
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       <section className="border-line space-y-6 border-t pt-12">

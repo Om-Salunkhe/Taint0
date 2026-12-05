@@ -8,7 +8,7 @@ import {
   useReducedMotion,
   useScroll,
 } from "framer-motion";
-import { Bot, BarChart3, Plus, type LucideIcon } from "lucide-react";
+import { Bot, BarChart3, Landmark, Plus, type LucideIcon } from "lucide-react";
 import { Link } from "@taintzero/ui";
 
 interface NavItem {
@@ -21,6 +21,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Firm", href: "/agents", icon: Bot },
   { label: "New Trade", href: "/new", icon: Plus },
   { label: "My Trades", href: "/trades", icon: BarChart3 },
+  { label: "Pool", href: "/pool", icon: Landmark },
 ];
 
 export interface MobileBottomNavProps {
@@ -82,7 +83,7 @@ export function MobileBottomNav({ variant = "app" }: MobileBottomNavProps) {
     >
       <div
         className={[
-          "pointer-events-auto relative grid w-full max-w-sm grid-cols-3 items-center gap-1",
+          "pointer-events-auto relative grid w-full max-w-sm grid-cols-4 items-center gap-1",
           "rounded-[26px] p-1.5",
           "border-tint/[0.08] bg-surface/80 border backdrop-blur-2xl backdrop-saturate-150",
           "shadow-[0_12px_32px_-12px_rgb(0_0_0/0.22),0_2px_8px_-2px_rgb(0_0_0/0.06),inset_0_1px_0_rgb(255_255_255/0.45)]",

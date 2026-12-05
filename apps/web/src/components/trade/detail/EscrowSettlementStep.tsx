@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
-import { Check, CheckCircle2, Copy, Loader2, Lock } from "lucide-react";
-import { toast } from "@taintzero/ui";
+import React from "react";
+import { CheckCircle2, Loader2, Lock } from "lucide-react";
 import type { TradeRecord } from "@taintzero/types";
+import { CopyField } from "@/components/shared/CopyField";
+import { QrCode } from "@/components/shared/QrCode";
+import { upiPaymentUri } from "@/lib/upi";
 
 export interface EscrowSettlementStepProps {
   trade: TradeRecord;
@@ -20,19 +22,6 @@ export function EscrowSettlementStep({
   onConfirmUpi,
   onReleaseEscrow,
 }: EscrowSettlementStepProps) {
-  const [copiedUpi, setCopiedUpi] = useState(false);
-
-  const handleCopyUpi = async () => {
-    try {
-      await navigator.clipboard.writeText(trade.upiId);
-      setCopiedUpi(true);
-      toast.success("UPI ID copied");
-      setTimeout(() => setCopiedUpi(false), 1800);
-    } catch {
-      toast.error("Could not copy UPI ID");
-    }
-  };
-
   if (!trade.upiPaid) {
     if (isBuyerRole) {
       return (
@@ -48,42 +37,13 @@ export function EscrowSettlementStep({
               Pay ₹{trade.amountInr.toLocaleString("en-IN")} via UPI
             </h2>
             <p className="text-muted text-sm">
-              Send the exact rupee amount to the seller&apos;s UPI ID, then
-              confirm your payment below.
+              Scan with GPay, PhonePe, Paytm or any UPI app. Amount and
+              reference are prefilled; keep the reference so the payment
+              matches escrow.
             </p>
           </div>
 
-          <div className="border-tint/[0.08] bg-surface-inset space-y-3 rounded-xl border p-4 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">Seller UPI ID</span>
-              <div className="flex items-center gap-2">
-                <span className="text-foreground font-mono text-sm font-semibold">
-                  {trade.upiId}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void handleCopyUpi();
-                  }}
-                  className="border-tint/[0.12] bg-tint/[0.05] text-foreground hover:bg-tint/[0.1] inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]"
-                >
-                  {copiedUpi ? (
-                    <Check className="text-success-light h-3 w-3" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>{copiedUpi ? "Copied" : "Copy"}</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="border-tint/[0.06] flex items-center justify-between border-t pt-2.5">
-              <span className="text-muted">Payment note</span>
-              <span className="text-foreground font-mono">
-                {trade.upiReference}
-              </span>
-            </div>
-          </div>
+          <UpiPayPanel trade={trade} />
 
           <button
             type="button"
@@ -187,5 +147,54 @@ export function EscrowSettlementStep({
         )}
       </button>
     </section>
+  );
+}
+
+/** Scannable UPI request plus the same details for manual entry. */
+function UpiPayPanel({ trade }: { trade: TradeRecord }) {
+  const uri = upiPaymentUri({
+    vpa: trade.upiId,
+    payeeName: trade.sellerName,
+    amountInr: trade.amountInr,
+    note: trade.upiReference,
+  });
+
+  return (
+    <div className="border-tint/[0.08] bg-surface-inset flex flex-col items-center gap-4 rounded-xl border p-4 sm:flex-row sm:items-stretch">
+      <div className="flex shrink-0 flex-col items-center gap-2">
+        <a href={uri} aria-label="Open in a UPI app">
+          <QrCode
+            value={uri}
+            size={176}
+            label={`UPI QR to pay ₹${trade.amountInr} to ${trade.upiId}`}
+          />
+        </a>
+        <span className="text-success-light flex items-center gap-1.5 text-[11px] font-medium">
+          <span className="bg-success-light h-1.5 w-1.5 animate-pulse rounded-full" />
+          Live · awaiting payment
+        </span>
+      </div>
+
+      <dl className="divide-tint/[0.06] w-full min-w-0 divide-y text-xs">
+        <div className="flex items-center justify-between gap-2 py-2.5">
+          <dt className="text-muted">Amount</dt>
+          <dd className="text-foreground font-semibold tabular-nums">
+            ₹{trade.amountInr.toLocaleString("en-IN")}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2 py-2.5">
+          <dt className="text-muted">Seller UPI ID</dt>
+          <dd className="min-w-0">
+            <CopyField value={trade.upiId} />
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2 py-2.5">
+          <dt className="text-muted">Reference</dt>
+          <dd className="min-w-0">
+            <CopyField value={trade.upiReference} />
+          </dd>
+        </div>
+      </dl>
+    </div>
   );
 }

@@ -3,11 +3,13 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { getAgent3DModel } from "@/lib/agents/models";
-import { MOCK_FIRM_DEPARTMENTS } from "@/lib/mock/data";
+import { useFirmOverview } from "@/lib/queries/firm";
 
 export function ThreeAgentRow() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
+  const { data: firm } = useFirmOverview();
+  const departments = firm?.departments ?? [];
 
   useEffect(() => {
     setIsMounted(true);
@@ -39,7 +41,7 @@ export function ThreeAgentRow() {
         </motion.div>
 
         <div className="mt-20 grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-8">
-          {MOCK_FIRM_DEPARTMENTS.map((dept, index) => {
+          {departments.map((dept, index) => {
             const isSelected = selectedAgent === dept.ens;
             const { Component: AgentComponent, color } = getAgent3DModel(
               dept.ens,

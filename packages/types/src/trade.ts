@@ -1,6 +1,34 @@
 export type TradeSide = "sell" | "buy";
 export type CoverWindowOption = "10m" | "30d" | "90d";
 export type TradeOutcome = "approved" | "blocked" | "pending_review";
+export type UnderwriterChoice = "auto" | "sentinel" | "vanguard" | "alpha";
+/** `deduct`: premium comes out of the crypto sold. `separate`: paid from spare wallet balance. */
+export type PremiumSource = "deduct" | "separate";
+
+/** Cover terms the seller picked on /new. Indicative until an insurer quotes. */
+export interface TradeCoverTerms {
+  underwriter: UnderwriterChoice;
+  premiumSource: PremiumSource;
+  premiumPct: number;
+  premiumCrypto: number;
+  /** Share of the sold crypto the buyer leaves locked until cover ends. */
+  buyerLockPct: { min: number; max: number };
+}
+
+/** A zkTLS-verified buyer listing the matching agent found for a sell order. */
+export interface MatchedBuyer {
+  listingId: string;
+  /** Masked, e.g. "Rohan V." — full identity never leaves the bank proof. */
+  displayName: string;
+  bank: string;
+  riskGroup: "Salaried" | "Settled" | "Thin";
+  /** The most the buyer will spend; their bank proof shows the balance covers it. */
+  maxInr: number;
+  passportCode: string;
+  verifiedAgo: string;
+  indicativeFeePct: number;
+}
+
 export type TradeStatus =
   | "Awaiting Bank Check"
   | "Quote Ready"
@@ -44,6 +72,8 @@ export interface TradeRecord {
   upiPaid?: boolean;
   usdtReleased?: boolean;
   freezeDetected?: boolean;
+  /** Present on sell orders created with cover terms. */
+  cover?: TradeCoverTerms;
 }
 
 export interface QuoteRecord {
@@ -116,6 +146,37 @@ export interface ProofRecord {
   valid: boolean;
 }
 
+/** One underwriter the seller can pick on the order form. */
+export interface UnderwriterTier {
+  id: UnderwriterChoice;
+  name: string;
+  summary: string;
+  /** Share of the sold crypto the buyer leaves locked until cover ends. */
+  buyerLockPct: { min: number; max: number };
+}
+
+/** Indicative pricing the order form shows before the insurers quote. */
+export interface CoverPricing {
+  /** Agent-priced rate, ₹ per token. */
+  agentRateInr: number;
+  /** Premium as % of the sold crypto, per cover window. */
+  coverWindowPremiumPct: Record<CoverWindowOption, number>;
+  underwriterTiers: UnderwriterTier[];
+}
+
+export interface OrderLimits {
+  sell: { minCrypto: number; maxCrypto: number };
+  buy: { minInr: number; maxInr: number };
+}
+
+export interface SellOrderDefaults {
+  cryptoAmount: number;
+  coverWindow: CoverWindowOption;
+  underwriter: UnderwriterChoice;
+  premiumSource: PremiumSource;
+  upiId: string;
+}
+
 export interface TradeBuilderConfig {
   network: {
     name: string;
@@ -130,31 +191,25 @@ export interface TradeBuilderConfig {
     badgeTone: "success" | "warning" | "danger" | "neutral";
     iconText: string;
   }[];
+  /** Fiat the buyer can pay in; disabled ones are shown as coming soon. */
+  fiatCurrencies: { value: string; disabled?: boolean; note?: string }[];
   coverWindows: {
     value: CoverWindowOption;
     label: string;
     badge: string;
   }[];
-  rateConfig: {
-    defaultRate: number;
-    minRate: number;
-    rateStep: number;
-    minInrLimit: number;
-    maxInrLimit: number;
-    minPremiumPct: number;
-    maxPremiumPct: number;
-    defaultMaxPremiumPct: number;
-    feeStepPct: number;
-    baseMinFeePct: number;
-  };
-  demoPreset: {
+  pricing: CoverPricing;
+  limits: OrderLimits;
+  /** Values the order form opens with. */
+  orderDefaults: {
     side: TradeSide;
-    tokenSymbol: "USDT" | "USDC";
-    inrAmount: string;
-    rate: number;
-    coverWindow: CoverWindowOption;
-    buyerHandle: string;
-    passportCode: string;
+    buy: { fiatAmount: number };
+    sell: SellOrderDefaults;
+  };
+  /** Values the "Load demo" button fills in. */
+  demoPreset: {
+    buy: { fiatAmount: number };
+    sell: SellOrderDefaults;
   };
   protocolMeta: {
     payoutSlaLabel: string;
