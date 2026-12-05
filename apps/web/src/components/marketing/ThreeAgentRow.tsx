@@ -5,6 +5,8 @@ import { motion } from "framer-motion";
 import type { InsurerView } from "@taintzero/types";
 import { getInsurer3DModel } from "@/lib/agents/models";
 import { useAgentsDashboard } from "@/lib/queries/agents";
+import { Skeleton } from "@taintzero/ui";
+import { InlineError } from "@/components/shared/QueryErrors";
 
 /** One line on how an insurer prices, from its served settings. */
 function summary(i: InsurerView): string {
@@ -18,7 +20,7 @@ function summary(i: InsurerView): string {
 export function ThreeAgentRow() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
-  const { data } = useAgentsDashboard();
+  const { data, isLoading, isError, error, refetch, isFetching } = useAgentsDashboard();
   const insurers = data?.insurers ?? [];
 
   useEffect(() => {
@@ -50,7 +52,23 @@ export function ThreeAgentRow() {
           </p>
         </motion.div>
 
+        {!data && isError && (
+          <InlineError
+            className="mx-auto mt-12 max-w-xl"
+            message={`The insurers' live settings couldn't be loaded: ${error.message}`}
+            onRetry={() => void refetch()}
+            busy={isFetching}
+          />
+        )}
         <div className="mt-20 grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-8">
+          {isLoading &&
+            [0, 1, 2].map((i) => (
+              <div key={i} className="flex flex-col">
+                <Skeleton className="h-64 w-full rounded-2xl" />
+                <Skeleton className="mt-4 h-5 w-40 rounded" />
+                <Skeleton className="mt-2 h-10 w-full rounded" />
+              </div>
+            ))}
           {insurers.map((dept, index) => {
             const isSelected = selectedAgent === dept.ens;
             const { Component: AgentComponent, color } = getInsurer3DModel(

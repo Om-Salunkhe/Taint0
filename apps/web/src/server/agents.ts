@@ -1,7 +1,6 @@
 // The one place the web app talks to the agents HTTP API (apps/agents). Route handlers only: it reads the server-only
 // AGENTS_API_TOKEN (t3-env throws if this module is ever evaluated in the browser).
 
-import { NextResponse } from "next/server";
 import { env } from "@/env";
 
 /** An agents API call that failed, with an HTTP status the route can pass on and a message the UI can show. */
@@ -45,7 +44,10 @@ export async function agentsFetch<T>(path: string, init?: { method?: "GET" | "PO
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new AgentsApiError(504, "AGENTS_TIMEOUT", `The agents service didn't answer within ${TIMEOUT_MS / 1000} s.`);
+    }
     throw new AgentsApiError(503, "AGENTS_UNAVAILABLE", "The agents service is not available right now.");
   }
 
@@ -56,15 +58,4 @@ export async function agentsFetch<T>(path: string, init?: { method?: "GET" | "PO
     throw new AgentsApiError(res.status, code, messageFor(res.status, code, err?.message));
   }
   return body as T;
-}
-
-/** Turns any error into the `{ error: string }` response the web app's hooks read (`readApiError`). */
-export function agentsErrorResponse(err: unknown): NextResponse {
-  if (err instanceof AgentsApiError) {
-    // The agents' 401 is the web server's misconfiguration, not the user's: don't pass it on as a login prompt.
-    const status = err.status === 401 ? 502 : err.status;
-    return NextResponse.json({ error: err.message, code: err.code }, { status });
-  }
-  console.error("[agents]", err);
-  return NextResponse.json({ error: "Unexpected error talking to the agents." }, { status: 500 });
 }

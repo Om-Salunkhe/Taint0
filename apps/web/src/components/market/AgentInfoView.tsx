@@ -17,6 +17,7 @@ import { bpsPct, formatInr } from "@/components/trade/create/formParts";
 import { getModelKey, getModelColor } from "@/lib/agents/models";
 import { useAgentsDashboard } from "@/lib/queries/agents";
 import { useTradeConfig } from "@/lib/queries/config";
+import { InlineError } from "@/components/shared/QueryErrors";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -420,8 +421,14 @@ const FLOW = [
 
 export function AgentInfoView() {
   // The page explains the design; live settings fill in when the agents are reachable.
-  const { data: dashboard } = useAgentsDashboard();
-  const { data: config } = useTradeConfig();
+  const dashboardQuery = useAgentsDashboard();
+  const configQuery = useTradeConfig();
+  const dashboard = dashboardQuery.data;
+  const config = configQuery.data;
+  const failed = [
+    !dashboard && dashboardQuery.isError ? `the insurers (${dashboardQuery.error.message})` : null,
+    !config && configQuery.isError ? `the trade settings (${configQuery.error.message})` : null,
+  ].filter(Boolean);
   const agents = [...(dashboard?.insurers ?? []).map(insurerProfile), ...otherProfiles(config)];
 
   return (
@@ -457,8 +464,22 @@ export function AgentInfoView() {
         </ol>
       </section>
 
-      {!dashboard && (
-        <p className="text-muted text-sm">The insurers&apos; live settings show here when the agents are running.</p>
+      {failed.length > 0 ? (
+        <InlineError
+          message={`Live settings are missing below: couldn't load ${failed.join(" and ")}.`}
+          onRetry={() => {
+            if (!dashboard) void dashboardQuery.refetch();
+            if (!config) void configQuery.refetch();
+          }}
+          busy={dashboardQuery.isFetching || configQuery.isFetching}
+        />
+      ) : (
+        (dashboardQuery.isLoading || configQuery.isLoading) && (
+          <p className="text-muted flex items-center gap-2 text-sm">
+            <span className="bg-brand-muted h-1.5 w-1.5 animate-pulse rounded-full" />
+            Loading the agents&apos; live settings…
+          </p>
+        )
       )}
       <AgentScroller agents={agents} />
     </motion.div>

@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
 import type { InsurerKey, PoolInsurerRow, PoolOverviewResponse } from "@taintzero/types";
 import { toAgentsDashboard, type RawAgentsResponse } from "@/lib/adapters/agents";
 import { agentsFetch } from "@/server/agents";
+import { ok, route } from "@/server/api";
+import { KEYS, TTL, memo } from "@/server/memo";
 import { DEPLOYMENT, INSURER_KEYS, poolOnChain, settle } from "@/server/contracts";
 
 export const dynamic = "force-dynamic";
@@ -13,10 +14,10 @@ const sum = (xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.r
  * The three insurer pools. Balances and caps are read from the pool contracts, so this page works while the agents
  * are down; fees earned, claims paid and policy counts are the agents' records and are null without them.
  */
-export async function GET() {
+export const GET = route(async (request) => {
   const [pools, agents] = await Promise.all([
     Promise.all(INSURER_KEYS.map((k) => settle(poolOnChain(k)))),
-    settle(agentsFetch<RawAgentsResponse>("/agents").then(toAgentsDashboard)),
+    settle(memo(KEYS.agentsDashboard, TTL.live, () => agentsFetch<RawAgentsResponse>("/agents")).then(toAgentsDashboard)),
   ]);
   const dashboard = agents.value;
 
@@ -62,5 +63,5 @@ export async function GET() {
     // InsurancePool.deposit/withdraw are onlyOwner (packages/contracts); staking is PLAN build step 4.
     depositsOpen: false,
   };
-  return NextResponse.json(body);
-}
+  return ok(request, body, "revalidate");
+});

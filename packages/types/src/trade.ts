@@ -219,10 +219,6 @@ export interface TradeSummary {
   waitingOn?: TradeRole;
 }
 
-export interface TradesListResponse {
-  trades: TradeSummary[];
-}
-
 export interface CreateTradeInput {
   amountUsdc: number;
   amountInr: number;

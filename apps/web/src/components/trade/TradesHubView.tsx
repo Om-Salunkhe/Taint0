@@ -6,6 +6,7 @@ import { ArrowRight, Plus, Search, X } from "lucide-react";
 import { EmptyState, ErrorState, Link, Skeleton } from "@taintzero/ui";
 import type { TradeSummary } from "@taintzero/types";
 import { ToneTag } from "@/components/shared/StatusTag";
+import { RefreshError } from "@/components/shared/QueryErrors";
 import { ListingsPanel } from "@/components/trade/create/BuyListingForm";
 import { formatInr, formatUsdc } from "@/components/trade/create/formParts";
 import { useAgentAccounts } from "@/lib/queries/account";
@@ -19,8 +20,10 @@ const ENDED = new Set(["closed", "repaid"]);
 
 export function TradesHubView() {
   const reduceMotion = useReducedMotion();
-  const { data, isLoading, isError, error, refetch } = useTradesList();
-  const { data: accounts } = useAgentAccounts();
+  const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useTradesList();
+  const accountsQuery = useAgentAccounts();
+  const accounts = accountsQuery.data;
+  const balance = accounts?.seller.usdcBalance;
   const role = useRoleStore((s) => s.role);
   const [tab, setTab] = useState<TabId>("all");
   const [query, setQuery] = useState("");
@@ -46,16 +49,30 @@ export function TradesHubView() {
     return !query.trim() || t.id.toLowerCase().includes(query.trim().toLowerCase());
   });
 
+  // Without the trades list, a count of 0 would be a lie: show that it's loading or unknown.
+  const count = (keep: (t: (typeof trades)[number]) => boolean) =>
+    data ? String(trades.filter(keep).length) : isLoading ? "…" : "—";
+
   const tiles = [
-    { label: "In progress", value: String(trades.filter((t) => OPEN.has(t.stage)).length) },
-    { label: "Cover running", value: String(trades.filter((t) => t.stage === "covered").length) },
-    { label: "Claims paid", value: String(trades.filter((t) => t.stage === "claimed" || t.stage === "repaid").length) },
+    { label: "In progress", value: count((t) => OPEN.has(t.stage)) },
+    { label: "Cover running", value: count((t) => t.stage === "covered") },
+    { label: "Claims paid", value: count((t) => t.stage === "claimed" || t.stage === "repaid") },
     {
       label: "Seller balance",
       value:
-        accounts?.seller.usdcBalance.value != null ? `${formatUsdc(accounts.seller.usdcBalance.value)} USDC` : "—",
+        balance?.value != null
+          ? `${formatUsdc(balance.value)} USDC`
+          : accountsQuery.isLoading
+            ? "…"
+            : "Unavailable",
       sub:
-        accounts?.seller.debtUsdc.value ? `Owes ${formatUsdc(accounts.seller.debtUsdc.value)} USDC from a claim` : undefined,
+        !accounts && accountsQuery.isError
+          ? `Couldn't load the account: ${accountsQuery.error.message}`
+          : balance && balance.value == null
+            ? `Couldn't read the balance${balance.error ? `: ${balance.error}` : ""}`
+            : accounts?.seller.debtUsdc.value
+              ? `Owes ${formatUsdc(accounts.seller.debtUsdc.value)} USDC from a claim`
+              : undefined,
     },
   ];
 
@@ -89,6 +106,14 @@ export function TradesHubView() {
           </div>
         ))}
       </div>
+
+      <RefreshError
+        what="trades"
+        error={isError && data ? error : null}
+        updatedAt={dataUpdatedAt}
+        onRetry={() => void refetch()}
+        busy={isFetching}
+      />
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <section className="border-line bg-surface overflow-hidden rounded-2xl border lg:col-span-8">
@@ -139,8 +164,10 @@ export function TradesHubView() {
                 <Skeleton key={i} className="h-16 w-full rounded-xl" />
               ))}
             </div>
-          ) : isError ? (
-            <ErrorState title="Trades not available" message={error.message} onRetry={() => void refetch()} />
+          ) : isError && !data ? (
+            <div className="p-4">
+              <ErrorState title="Trades not available" message={error.message} onRetry={() => void refetch()} />
+            </div>
           ) : shown.length === 0 ? (
             <div className="p-6">
               <EmptyState

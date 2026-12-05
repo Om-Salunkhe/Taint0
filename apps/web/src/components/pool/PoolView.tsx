@@ -5,12 +5,13 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ExternalLink, Lock } from "lucide-react";
 import { ErrorState, Skeleton } from "@taintzero/ui";
 import type { PoolInsurerRow, PoolOverviewResponse } from "@taintzero/types";
+import { RefreshError } from "@/components/shared/QueryErrors";
 import { usePoolOverview } from "@/lib/queries/pool";
 import { usdc } from "./format";
 
 export function PoolView() {
   const reduceMotion = useReducedMotion();
-  const { data, isLoading, isError, error, refetch } = usePoolOverview();
+  const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = usePoolOverview();
 
   return (
     <motion.div
@@ -29,10 +30,21 @@ export function PoolView() {
 
       {isLoading ? (
         <PoolSkeleton />
-      ) : isError || !data ? (
-        <ErrorState title="Pools not available" message={error?.message ?? "No data."} onRetry={() => void refetch()} />
+      ) : !data ? (
+        <ErrorState
+          title="Pools not available"
+          message={error?.message ?? "The pools could not be loaded."}
+          onRetry={() => void refetch()}
+        />
       ) : (
         <>
+          <RefreshError
+            what="pools"
+            error={isError ? error : null}
+            updatedAt={dataUpdatedAt}
+            onRetry={() => void refetch()}
+            busy={isFetching}
+          />
           <PoolStats pool={data} />
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
             <section className="border-tint/[0.08] bg-surface space-y-4 rounded-2xl border p-4 sm:p-6 lg:col-span-8">

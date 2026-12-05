@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ExternalLink, X } from "lucide-react";
 import { ErrorState, Skeleton, toast } from "@taintzero/ui";
+import { InlineError, RefreshError } from "@/components/shared/QueryErrors";
 import type { TradeRole } from "@taintzero/types";
 import { ToneTag } from "@/components/shared/StatusTag";
 import { Segmented, formatInr, formatUsdc } from "@/components/trade/create/formParts";
@@ -22,8 +23,9 @@ export type RunAction = (label: string, input: TradeActionInput) => Promise<void
 
 export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
   const reduceMotion = useReducedMotion();
-  const { data: trade, isLoading, isError, error, refetch } = useTradeDetail(tradeId);
-  const { data: config } = useTradeConfig();
+  const { data: trade, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useTradeDetail(tradeId);
+  const configQuery = useTradeConfig();
+  const config = configQuery.data;
   const action = useTradeAction(tradeId);
   const role = useRoleStore((s) => s.role);
   const setRole = useRoleStore((s) => s.setRole);
@@ -63,8 +65,16 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
     );
   }
 
-  if (isError || !trade) {
-    return <ErrorState title="Trade not available" message={error?.message ?? "Unknown trade."} onRetry={() => void refetch()} />;
+  // A failed refresh keeps the trade on screen (with a banner below); only a trade that never loaded shows an error.
+  if (!trade) {
+    return (
+      <ErrorState
+        title="Trade not available"
+        message={error?.message ?? "This trade could not be loaded."}
+        onRetry={() => void refetch()}
+        className="mx-auto max-w-md"
+      />
+    );
   }
 
   const actions = trade.actions[role];
@@ -79,6 +89,20 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
       transition={{ duration: 0.3 }}
       className="mx-auto w-full max-w-7xl space-y-6 pb-10"
     >
+      <RefreshError
+        what="trade"
+        error={isError ? error : null}
+        updatedAt={dataUpdatedAt}
+        onRetry={() => void refetch()}
+        busy={isFetching}
+      />
+      {!config && configQuery.isError && (
+        <InlineError
+          message={`Couldn't load the trade settings, so cover levels and the quote window are missing below: ${configQuery.error.message}`}
+          onRetry={() => void configQuery.refetch()}
+          busy={configQuery.isFetching}
+        />
+      )}
       <header className="border-tint/[0.06] flex flex-col justify-between gap-4 border-b pb-5 lg:flex-row lg:items-end">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">

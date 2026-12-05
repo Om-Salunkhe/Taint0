@@ -3,12 +3,13 @@
 import React from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
-import { Link } from "@taintzero/ui";
+import { Link, Skeleton } from "@taintzero/ui";
+import { InlineError } from "@/components/shared/QueryErrors";
 import { fadeInUp, TRANSITIONS } from "@/lib/motion";
 import { useAgentsDashboard } from "@/lib/queries/agents";
 
 export function LiveFeedTeaser() {
-  const { data } = useAgentsDashboard();
+  const { data, isLoading, isError, error, refetch, isFetching } = useAgentsDashboard();
   const feed = (data?.quotes ?? []).slice(0, 6);
 
   return (
@@ -54,10 +55,22 @@ export function LiveFeedTeaser() {
         className="border-tint/[0.06] bg-tint/[0.015] mt-8 overflow-hidden rounded-xl border"
       >
         <div className="divide-tint/[0.04] divide-y">
-          {feed.length === 0 && (
-            <p className="text-muted p-6 text-sm">
-              {data ? "No insurer has quoted a trade yet." : "Live quotes appear here when the agents are running."}
-            </p>
+          {isLoading ? (
+            <div className="space-y-3 p-5 sm:px-6">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-10 w-full rounded-lg" />
+              ))}
+            </div>
+          ) : !data && isError ? (
+            <div className="p-5 sm:px-6">
+              <InlineError
+                message={`Live quotes couldn't be loaded: ${error.message}`}
+                onRetry={() => void refetch()}
+                busy={isFetching}
+              />
+            </div>
+          ) : (
+            feed.length === 0 && <p className="text-muted p-6 text-sm">No insurer has quoted a trade yet.</p>
           )}
           {feed.map((ev) => (
             <div

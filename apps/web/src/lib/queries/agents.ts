@@ -2,21 +2,22 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AgentsDashboardResponse, InsurerApproval } from "@taintzero/types";
+import { getJson, poll, putJson } from "./http";
 
-async function readError(res: Response, fallback: string): Promise<string> {
-  const body = (await res.json().catch(() => undefined)) as { error?: string } | undefined;
-  return body?.error ?? fallback;
-}
+export const AGENTS_DASHBOARD_KEY = ["agents", "dashboard"] as const;
 
-export function useAgentsDashboard() {
+export const fetchAgentsDashboard = () => getJson<AgentsDashboardResponse>("/api/agents", "Could not load the insurers");
+
+/**
+ * The insurers, pools, quotes and approvals. `live` (the insurer console) polls every 5 s; elsewhere it's background
+ * context and refreshes every 30 s. Every page shares one cache entry, so a page never fetches it twice.
+ */
+export function useAgentsDashboard({ live = false }: { live?: boolean } = {}) {
   return useQuery<AgentsDashboardResponse>({
-    queryKey: ["agents", "dashboard"],
-    queryFn: async () => {
-      const res = await fetch("/api/agents");
-      if (!res.ok) throw new Error(await readError(res, "Failed to fetch the agents"));
-      return (await res.json()) as AgentsDashboardResponse;
-    },
-    refetchInterval: 5000,
+    queryKey: AGENTS_DASHBOARD_KEY,
+    queryFn: fetchAgentsDashboard,
+    refetchInterval: poll(live ? 5_000 : 30_000),
+    staleTime: live ? 4_000 : 20_000,
   });
 }
 
@@ -29,22 +30,10 @@ export interface ApprovalDecisionInput {
 export function useApprovalDecision() {
   const queryClient = useQueryClient();
 
-  return useMutation<
-    { approval: InsurerApproval; dashboard: AgentsDashboardResponse },
-    Error,
-    ApprovalDecisionInput
-  >({
-    mutationFn: async (input) => {
-      const res = await fetch("/api/agents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) throw new Error(await readError(res, "Failed to record the decision"));
-      return (await res.json()) as { approval: InsurerApproval; dashboard: AgentsDashboardResponse };
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["agents", "dashboard"], data.dashboard);
-    },
+  return useMutation<InsurerApproval, Error, ApprovalDecisionInput>({
+    mutationFn: ({ approvalId, decision }) =>
+      putJson(`/api/approvals/${encodeURIComponent(approvalId)}/decision`, { decision }, "Could not record the decision"),
+    // The decision changes the queue and makes the insurer quote again: refresh the dashboard.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: AGENTS_DASHBOARD_KEY }),
   });
 }

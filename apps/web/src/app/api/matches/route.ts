@@ -1,28 +1,26 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { BuyerMatch } from "@taintzero/types";
-import { agentsErrorResponse, agentsFetch } from "@/server/agents";
+import { agentsFetch } from "@/server/agents";
+import { ok, parseQuery, route } from "@/server/api";
 
 export const dynamic = "force-dynamic";
 
 const Query = z.object({
-  amountUsdc: z.coerce.number().positive(),
-  coverPct: z.coerce.number().int().positive(),
-  coverHours: z.coerce.number().positive(),
+  amountUsdc: z.coerce.number({ invalid_type_error: "amountUsdc is required" }).positive("amountUsdc must be above 0"),
+  coverPct: z.coerce.number({ invalid_type_error: "coverPct is required" }).int().positive("coverPct must be above 0"),
+  coverHours: z.coerce.number({ invalid_type_error: "coverHours is required" }).positive("coverHours must be above 0"),
 });
 
-/** The best listed buyers for a sale, with an indicative fee. The real fee comes from the insurers' signed quotes. */
-export async function GET(request: Request) {
-  const q = Query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
-  if (!q.success) return NextResponse.json({ error: "amountUsdc, coverPct and coverHours are required." }, { status: 400 });
-  try {
-    const params = new URLSearchParams({
-      amountUsdc: String(q.data.amountUsdc),
-      coverPct: String(q.data.coverPct),
-      coverHours: String(q.data.coverHours),
-    });
-    return NextResponse.json({ matches: await agentsFetch<BuyerMatch[]>(`/matches?${params}`) });
-  } catch (err) {
-    return agentsErrorResponse(err);
-  }
-}
+/**
+ * The best listed buyers for a sale, best first, with an indicative fee. The real fee comes from the insurers' signed
+ * quotes. Already ranked by the matching agent, so there is no sort or paging.
+ */
+export const GET = route(async (request) => {
+  const q = parseQuery(request, Query);
+  const params = new URLSearchParams({
+    amountUsdc: String(q.amountUsdc),
+    coverPct: String(q.coverPct),
+    coverHours: String(q.coverHours),
+  });
+  return ok(request, await agentsFetch<BuyerMatch[]>(`/matches?${params}`), "revalidate");
+});

@@ -41,27 +41,48 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 
 | Page | View | Hooks | API route → source |
 | --- | --- | --- | --- |
-| `/` | `components/marketing/*` | `useAgentsDashboard`, `useMarketOverview` | `/api/agents` → agents `GET /agents` |
-| `/new` | `trade/create/CreateTradeView` (`SellOrderForm`, `BuyListingForm`) | `useTradeConfig`, `useCreateTrade`, `useAgentAccounts`, `useMatches`, `useCreateListing` | `/api/trade-config`, `/api/trades` POST, `/api/account`, `/api/matches`, `/api/listings` |
-| `/trades` | `trade/TradesHubView` (+ `ListingsPanel`) | `useTradesList`, `useAgentAccounts`, `useListings` | `/api/trades` GET, `/api/account`, `/api/listings` |
-| `/trades/[id]` | `trade/detail/TradeRoomView` (`TradeSteps`, `TradeSidebar`) | `useTradeDetail` (polls 3 s while busy), `useTradeAction`, `useTradeConfig` | `/api/trades/[id]` GET/POST |
-| `/agents` | `market/AgentsArenaView` | `useAgentsDashboard`, `useApprovalDecision` | `/api/agents` GET/POST |
+| `/` | `components/marketing/*` | `useAgentsDashboard`, `useMarketOverview` (one shared cache entry) | `GET /api/agents` → agents `GET /agents` |
+| `/new` | `trade/create/CreateTradeView` (`useSellOrder`, `useBuyListing`) | `useTradeConfig`, `useCreateTrade`, `useAgentAccounts`, `useAgentsDashboard`, `useMatches` (debounced), `useCreateListing`, `useListings` | `/api/trade-config`, `POST /api/trades`, `/api/accounts`, `/api/agents`, `/api/matches`, `/api/listings` |
+| `/trades` | `trade/TradesHubView` (+ `ListingsPanel`) | `useTradesList`, `useAgentAccounts`, `useListings` | `GET /api/trades`, `/api/accounts`, `/api/listings` |
+| `/trades/[id]` | `trade/detail/TradeRoomView` (`TradeSteps`, `TradeSidebar`) | `useTradeDetail` (polls 3 s while busy), `useTradeAction`, `useTradeConfig` | `GET /api/trades/{id}`, `POST /api/trades/{id}/actions` |
+| `/agents` | `market/AgentsArenaView` | `useAgentsDashboard({ live: true })` (5 s), `useApprovalDecision` | `GET /api/agents`, `PUT /api/approvals/{id}/decision` |
 | `/agents/info` | `market/AgentInfoView` | `useAgentsDashboard`, `useTradeConfig` | `/api/agents`, `/api/trade-config` |
-| `/pool` | `pool/PoolView` | `usePoolOverview` | `/api/pool` |
+| `/pool` | `pool/PoolView` | `usePoolOverview` | `GET /api/pools` |
 
 | API route | Composes |
 | --- | --- |
-| `GET /api/trade-config` | agents `GET /config` + PolicyManager `min/maxCoverDuration`, `claimGrace` + each pool's `limits()` + deployment addresses |
-| `GET /api/account` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed` |
-| `GET /api/pool` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
-| `GET/POST /api/trades` | agents `GET /trades` / `POST /trades` (zod-checked) |
-| `GET/POST /api/trades/[id]` | agents `GET /trades/:id`; POST takes `{ action, ... }` and calls the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; the UI opens the proof page |
-| `GET/POST /api/listings`, `GET /api/matches` | agents `/listings`, `/matches` |
-| `GET/POST /api/agents` | agents `GET /agents`, `POST /approvals/:id` |
+| `GET /api/trade-config` | agents `GET /config` (cached 60 s) + PolicyManager `min/maxCoverDuration`, `claimGrace` (cached 5 min) + each pool's `limits()` + deployment addresses |
+| `GET /api/accounts` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed`. `Cache-Control: no-store` |
+| `GET /api/pools` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
+| `GET /api/trades` | agents `GET /trades`; `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset` |
+| `POST /api/trades` | agents `POST /trades`; 201 + `Location: /api/trades/{id}` |
+| `GET /api/trades/{id}` | agents `GET /trades/:id`; its ETag is the trade's version |
+| `POST /api/trades/{id}/actions` | `{ action, ... }` → the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; `If-Match` → 412 `TRADE_CHANGED` |
+| `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
+| `GET /api/matches` | agents `/matches` (already ranked) |
+| `GET /api/agents` | agents `GET /agents` |
+| `PUT /api/approvals/{id}/decision` | agents `POST /approvals/:id`; the same decision twice is a 200, the other one a 409 |
 
-Errors: `src/server/agents.ts` maps the agents' `{ error: { code, message } }` to `{ error, code }` with a readable
-message. 409 is "not possible right now", a refused token is 502, an unreachable service is 503
-`AGENTS_UNAVAILABLE`. A chain read that fails becomes `{ value: null, error }` (`settle()`), never a default.
+**Every route goes through `route()` in `src/server/api.ts`.** Don't write a bare `export async function GET`. It gives:
+
+- **Errors** as RFC 9457 Problem Details (`application/problem+json`: `type`, `title`, `status`, `detail`,
+  `instance`, `code`, `requestId`, `errors[]` with a JSON `pointer` or `parameter` per field). Throw `Problem` or let
+  an `AgentsApiError` through: unreachable agents are 503 `AGENTS_UNAVAILABLE` with `Retry-After`, a timeout 504, a
+  refused token 502 `UPSTREAM_MISCONFIGURED`, a state conflict 409. Malformed JSON is 400, a body that doesn't fit is
+  422 `VALIDATION_FAILED`, a bad query parameter 400 `INVALID_QUERY`, a malformed ID 404. Unexpected errors are 500
+  `INTERNAL` with no internals. The client (`lib/queries/http.ts`) reads these into `HttpError`.
+- **Reads**: `ok(request, body, cache)` sets `Cache-Control` and an `ETag` and answers 304 when unchanged (polls are
+  cheap); `page()` adds `X-Total-Count` and `Link`. Private values use `"no-store"`.
+- **Writes**: same-origin only (no CORS), 30 a minute per client (429 + `Retry-After`; reads 600). Creating or acting
+  goes through `idempotent()`: send `Idempotency-Key` (the hooks send one per click) and a retry replays the first
+  answer.
+- **Logs**: one JSON line per request (`requestId`, method, path, status, duration, error code), never bodies or
+  personal data. `X-Request-Id` is echoed or generated.
+- **Shared reads** are cached briefly in `src/server/memo.ts` (chain reads 5 s, contract settings 5 min) and dropped
+  after any write (`forgetLive()`).
+
+There is no end-user sign-in: one operator runs both agents (see "The role toggle" below), and the agents API token
+stays on this server. Ownership checks need user accounts first (Known gaps).
 
 ### The trade room
 
@@ -73,6 +94,89 @@ topic links and proof/trace hashes, all as the agents return them.
 
 The **role toggle** (seller/buyer, `lib/stores/role.ts`) is only a view setting: the agents hold both parties' keys
 today, so either view can act.
+
+## Building the UI
+
+The new-order page (`/new`: `trade/create/*`) is the reference. Its ticket preview (`OrderTicket.tsx`), form card and
+position card show the look, the motion and the data states every page should have. Read it before building a view.
+
+### Look and feel
+
+- **Use the design tokens, never raw colours.** `bg-surface`, `bg-canvas`, `text-foreground`, `text-muted`,
+  `border-tint/[0.08]`, `bg-brand`, `text-success-light`, `text-warning-light`, `text-danger-light` and the rest in
+  `packages/ui/src/tailwind/theme.css`. They switch with the light and dark themes.
+- **Cards** are `rounded-2xl border border-tint/[0.08] bg-surface p-4 sm:p-6`; hero cards like the ticket use
+  `rounded-3xl`. Numbers use `tabular-nums` (and `font-mono` for amounts and IDs), so they don't jiggle as they change.
+- **Reuse before you build.** `@taintzero/ui` has `Skeleton`, `ErrorState`, `EmptyState`, `SelectModal`, `toast`;
+  `components/shared` has `QueryErrors` (`RefreshError`, `InlineError`), `StatusTag`, `HelpDrawer`, `CopyField`;
+  `trade/create/formParts.tsx` has `Field`, `Segmented`, `Highlight`, `AutoHeight`, `Notice`, `PositionCard`.
+- **Mobile first.** Every layout works at 360 px. Two columns become tabs (see `OrderLayout`), not a squeezed grid.
+
+### Motion (framer-motion)
+
+Motion explains a change; it never decorates for its own sake.
+
+- **Enter:** cards fade up 8–16 px over 0.3–0.6 s with the shared ease `[0.22, 1, 0.36, 1]` (`EASE` in `formParts.tsx`,
+  presets in `src/lib/motion.ts`). Stagger the children of a card (`staggerChildren` 0.04–0.08) instead of animating
+  each card on its own clock.
+- **Values that change** tween (`AnimatedNumber` in `OrderTicket.tsx`) or blur-swap (`Swap`), so the user sees what
+  moved. Don't re-mount a block just to show a new number.
+- **Toggles slide a shared pill** (`layoutId` in `Segmented`). Switching a tab or a side changes only what depends on
+  it: **never re-mount the page or its layout on a toggle.** Keep the shell mounted and swap the fields inside
+  `AnimatePresence mode="wait"`, wrapped in `AutoHeight` so the card resizes smoothly instead of jumping.
+- **Lists** animate items in and out (`AnimatePresence` + `layout`). Notices and field errors expand in height, so
+  nothing below them snaps.
+- **Press feedback** on primary buttons: `whileTap={{ scale: 0.985 }}`; hover lifts of 2 px at most.
+- **Keep it quick and calm:** 150–350 ms for state changes, at most 600 ms for a first entrance, no bouncing loops.
+  Only `animate-ping` on a live dot and `animate-pulse` on skeletons repeat.
+- **Respect reduced motion.** Wrap animated sections in `<MotionConfig reducedMotion="user">` or check
+  `useReducedMotion()`. WebGL shapes (`MorphingAgentBlock`, `getInsurer3DModel`) render only after mount.
+- **Animate `transform` and `opacity`.** Height animates only through `AutoHeight` or `height: "auto"` on exit and
+  enter, never on every frame of a scroll.
+
+### Words
+
+**Show it, don't explain it.** The UI should read like an instrument panel, not a manual.
+
+- A heading of 2–4 words and at most one line of subtitle per page. Field labels of 1–3 words ("You sell",
+  "Cover period"). Hints are one short clause in `text-[11px] text-muted`.
+- Put the explanation where the question comes up: a one-line hint, a `title` tooltip, or the `HelpDrawer` ("How P2P
+  works"). Never put a paragraph in a card.
+- Buttons say what happens: "Open protected trade", "List me as a buyer". Not "Submit" or "Continue".
+- Statuses are tags (`StatusTag`, `ToneTag`), not sentences. Numbers carry units: `12.50 USDC`, `₹1,187`, `7 days`.
+- Error text says what failed and what to do, in one sentence: "Couldn't load your account: The agents service is not
+  available right now." Never show a stack trace, an HTTP code alone, or "Something went wrong".
+
+### Data states
+
+Every view that loads data handles all of these. Review a PR against this list:
+
+| State | Show |
+| --- | --- |
+| Loading, nothing yet | A skeleton shaped like the content (`Skeleton`, or `DottedBar pulse` inside the ticket). Never a spinner on a blank page, never `0` or `—` as if it were data |
+| Loaded, empty | `EmptyState` or one muted line saying what will appear here |
+| Failed, nothing to show | `ErrorState` (whole page) or `InlineError` (one panel) with the server's message and a Retry button |
+| Failed refresh, old data on screen | Keep the data. Add `RefreshError` above it with the time it was loaded and Retry. **Never replace a working page with an error because a poll failed**: `if (!data) error; else render + banner` |
+| A value the server couldn't read | `ReadValue` with `value: null` shows "unreadable" and its `error`. Never fall back to 0 |
+| Submitting | The button shows a spinner and a "…ing" label and is disabled. The rest of the form stays as it was |
+| Submit failed | A toast for the heads-up **and** an `InlineError` under the button that stays until the next try |
+
+### Calling the API
+
+- Data comes only through hooks in `src/lib/queries/` → `getJson` / `getPage` / `postJson` / `putJson`
+  (`lib/queries/http.ts`). Never call `fetch` in a component.
+- **Poll only what changes, only while it matters.** Use `poll(ms)` for `refetchInterval`: it backs off while a
+  service fails and stops on a 4xx. Background context polls every 30 s; only live views (the insurer console, a busy
+  trade) poll faster. Polling pauses in hidden tabs.
+- **One cache entry per resource.** Two hooks reading the same endpoint share a `queryKey` (use `select` to reshape),
+  so the page fetches it once.
+- **Debounce input-driven queries** (`useMatches` waits 400 ms) and keep the last result on screen
+  (`placeholderData: keepPreviousData`) so typing doesn't flash skeletons or send a request per key.
+- **Memoize derived data** that loops over API results (`useMemo` keyed on the query data and config). Don't memoize
+  cheap arithmetic.
+- **Writes send an `Idempotency-Key`** (`newIdempotencyKey()`, one per click or submit), and trade actions send
+  `If-Match` (`lastEtag`). After a write, invalidate exactly the queries it changed.
+- Mutations never retry on their own (`QueryProvider`); the user decides, with the error in front of them.
 
 ## Configuration
 
@@ -98,6 +202,9 @@ The backend wins each of these.
 | Buyer-lock forfeit | BuyerLock is deployed (v3) and the quotes carry `lockBps`, but the recovery agent never calls `openReview`/`proposeForfeit`, so the forfeit path can't run yet |
 | Policy state on-chain | The trade room shows policy state from the agents' workflow; it doesn't read `PolicyManager.getPolicy` itself |
 | Write-off confirmation | The UI approves a write-off (agents propose it on PolicyManager); the contract owner confirms it outside the app |
+| No sign-in, no ownership checks | Nobody logs in: the agents act for one buyer and one seller. `/api` limits writes to same-origin and rate-limits them, but anyone who can open the app can act. Per-user auth needs accounts in the agents first |
+| In-memory API state | Idempotency keys, rate limits and the read cache live in one server process: they reset on restart and aren't shared across instances. A shared store (e.g. Redis) is needed before running more than one |
+| Agents and evidence APIs | Only this app's `/api` follows the conventions above. The agents API (`apps/agents`) and evidence API (`apps/evidence`) keep their own error shape and verb-style paths (`/trades/:id/seller-approve`) |
 
 ## Rules for changing this app
 

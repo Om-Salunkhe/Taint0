@@ -9,6 +9,7 @@ export function useTradeConfig() {
   return useQuery<TradeConfig>({
     queryKey: ["trade-config"],
     queryFn: () => getJson("/api/trade-config", "Could not load the trade settings"),
-    staleTime: 60_000,
+    // Settings change only when the agents or the contracts are redeployed.
+    staleTime: 5 * 60_000,
   });
 }

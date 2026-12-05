@@ -3,6 +3,7 @@
 // agents are down. Addresses and ABIs come from packages/contracts/deployments, the files the deploy script writes.
 // Route handlers only: no keys, nothing written.
 
+import { memo, TTL } from "./memo";
 import { createPublicClient, http, formatUnits, type Abi, type Address } from "viem";
 import { hederaTestnet } from "viem/chains";
 import deployment from "@taintzero/contracts/deployments/hedera-testnet.json";
@@ -57,7 +58,7 @@ export interface PoolOnChain {
 }
 
 /** InsurancePool.getPoolMetrics() and limits() for one insurer. */
-export async function poolOnChain(key: InsurerKey): Promise<PoolOnChain> {
+async function readPool(key: InsurerKey): Promise<PoolOnChain> {
   const address = DEPLOYMENT.pools[key];
   const [[balance, reserved], [maxTotal, maxPerTrade, stopLinePct]] = await Promise.all([
     read<[bigint, bigint]>(address, POOL_ABI, "getPoolMetrics"),
@@ -73,7 +74,7 @@ export async function poolOnChain(key: InsurerKey): Promise<PoolOnChain> {
 }
 
 /** PolicyManager's cover length range and claim grace, in hours. */
-export async function policyRules(): Promise<{ minCoverHours: number; maxCoverHours: number; claimGraceHours: number }> {
+async function readPolicyRules(): Promise<{ minCoverHours: number; maxCoverHours: number; claimGraceHours: number }> {
   const [min, max, grace] = await Promise.all([
     read<bigint>(DEPLOYMENT.policyManager, POLICY_MANAGER_ABI, "minCoverDuration"),
     read<bigint>(DEPLOYMENT.policyManager, POLICY_MANAGER_ABI, "maxCoverDuration"),
@@ -84,17 +85,17 @@ export async function policyRules(): Promise<{ minCoverHours: number; maxCoverHo
 }
 
 /** What a seller still owes from paid claims (PolicyManager.debtOf). */
-export async function sellerDebtUsdc(seller: string): Promise<number> {
+async function readSellerDebt(seller: string): Promise<number> {
   return usdc(await read<bigint>(DEPLOYMENT.policyManager, POLICY_MANAGER_ABI, "debtOf", [seller as Address]));
 }
 
 /** USDC the buyer lock has credited to a buyer and not yet paid out (BuyerLock.buyerOwed). */
-export async function buyerOwedUsdc(buyer: string): Promise<number> {
+async function readBuyerOwed(buyer: string): Promise<number> {
   return usdc(await read<bigint>(DEPLOYMENT.buyerLock, BUYER_LOCK_ABI, "buyerOwed", [buyer as Address]));
 }
 
 /** An account's USDC balance from the mirror node; 0 when the account isn't associated with the token. */
-export async function usdcBalance(accountId: string): Promise<number> {
+async function readUsdcBalance(accountId: string): Promise<number> {
   const tokenId = DEPLOYMENT.usdc.tokenId;
   const res = await fetch(`${env.HEDERA_MIRROR_URL}/api/v1/accounts/${accountId}/tokens?token.id=${tokenId}`, {
     cache: "no-store",
@@ -105,6 +106,23 @@ export async function usdcBalance(accountId: string): Promise<number> {
   const t = body.tokens.find((x) => x.token_id === tokenId);
   return t ? usdc(BigInt(t.balance)) : 0;
 }
+
+// Shared reads: concurrent requests share one call, and each result is reused briefly (see server/memo.ts).
+
+/** InsurancePool.getPoolMetrics() and limits() for one insurer. */
+export const poolOnChain = (key: InsurerKey) => memo(`pool:${key}`, TTL.live, () => readPool(key));
+
+/** PolicyManager's cover length range and claim grace, in hours. Contract settings, so cached for minutes. */
+export const policyRules = () => memo("policy-rules", TTL.rules, readPolicyRules);
+
+/** What a seller still owes from paid claims (PolicyManager.debtOf). */
+export const sellerDebtUsdc = (seller: string) => memo(`debt:${seller}`, TTL.live, () => readSellerDebt(seller));
+
+/** USDC the buyer lock has credited to a buyer and not yet paid out (BuyerLock.buyerOwed). */
+export const buyerOwedUsdc = (buyer: string) => memo(`owed:${buyer}`, TTL.live, () => readBuyerOwed(buyer));
+
+/** An account's USDC balance from the mirror node; 0 when the account isn't associated with the token. */
+export const usdcBalance = (accountId: string) => memo(`usdc:${accountId}`, TTL.live, () => readUsdcBalance(accountId));
 
 export const hashscan = (kind: "account" | "contract" | "transaction" | "topic", id: string) =>
   `https://hashscan.io/${DEPLOYMENT.network}/${kind}/${id}`;

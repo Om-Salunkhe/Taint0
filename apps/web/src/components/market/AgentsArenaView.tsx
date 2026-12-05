@@ -7,11 +7,12 @@ import { AgentsHeader } from "@/components/market/AgentsHeader";
 import { PoolsSection } from "@/components/market/PoolsSection";
 import { ApprovalQueueSection } from "@/components/market/ApprovalQueueSection";
 import { DecisionsTable } from "@/components/market/DecisionsTable";
+import { RefreshError } from "@/components/shared/QueryErrors";
 import { useAgentsDashboard, useApprovalDecision } from "@/lib/queries/agents";
 
 export function AgentsArenaView() {
   const reduceMotion = useReducedMotion();
-  const { data, isLoading, isError, error, refetch } = useAgentsDashboard();
+  const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useAgentsDashboard({ live: true });
   const approvalDecision = useApprovalDecision();
 
   const [selectedFilter, setSelectedFilter] = useState<string>("all");
@@ -78,7 +79,7 @@ export function AgentsArenaView() {
     );
   }
 
-  if (isError || !data) {
+  if (!data) {
     return (
       <ErrorState
         title="Could not load the insurers"
@@ -97,6 +98,13 @@ export function AgentsArenaView() {
       transition={{ duration: 0.3 }}
       className="min-w-0 space-y-6"
     >
+      <RefreshError
+        what="insurers"
+        error={isError ? error : null}
+        updatedAt={dataUpdatedAt}
+        onRetry={() => void refetch()}
+        busy={isFetching}
+      />
       <AgentsHeader totals={data.totals} contractsReady={data.contractsReady} />
 
       <PoolsSection

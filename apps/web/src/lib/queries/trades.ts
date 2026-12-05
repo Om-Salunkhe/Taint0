@@ -1,21 +1,23 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  CreateTradeInput,
-  CreateTradeResponse,
-  TradeDetail,
-  TradesListResponse,
-} from "@taintzero/types";
-import { getJson, postJson } from "./http";
+import type { CreateTradeInput, CreateTradeResponse, TradeDetail, TradeSummary } from "@taintzero/types";
+import { HttpError, getJson, getPage, lastEtag, newIdempotencyKey, poll, postJson } from "./http";
+import { AGENTS_DASHBOARD_KEY } from "./agents";
 
+/** Trades, newest first. The hub filters and counts on screen, so it asks for the largest page the API serves. */
 export function useTradesList() {
-  return useQuery<TradesListResponse>({
+  return useQuery<{ trades: TradeSummary[]; total: number }>({
     queryKey: ["trades", "list"],
-    queryFn: () => getJson("/api/trades", "Failed to fetch trades"),
-    refetchInterval: 10_000,
+    queryFn: async () => {
+      const { items, total } = await getPage<TradeSummary>("/api/trades?sort=-createdAt&limit=100", "Could not load the trades");
+      return { trades: items, total };
+    },
+    refetchInterval: poll(10_000),
   });
 }
+
+const tradeUrl = (id: string) => `/api/trades/${encodeURIComponent(id)}`;
 
 /** Stages where an agent or a proof is working and the trade changes without the user: poll faster. */
 const BUSY = new Set(["bank_check", "quoting", "escrow", "payment", "hold"]);
@@ -23,17 +25,22 @@ const BUSY = new Set(["bank_check", "quoting", "escrow", "payment", "hold"]);
 export function useTradeDetail(tradeId: string) {
   return useQuery<TradeDetail>({
     queryKey: ["trade", tradeId],
-    queryFn: () => getJson(`/api/trades/${encodeURIComponent(tradeId)}`, "Failed to fetch the trade"),
+    queryFn: () => getJson(tradeUrl(tradeId), "Could not load the trade"),
     enabled: Boolean(tradeId),
-    refetchInterval: (q) => (q.state.data && !BUSY.has(q.state.data.stage) ? 15_000 : 3_000),
+    // Fast while an agent or a proof is working on it, slow once it waits on a person; stops if the trade doesn't exist.
+    refetchInterval: poll((q) => (q.state.data && !BUSY.has(q.state.data.stage) ? 15_000 : 3_000)),
   });
 }
 
 export function useCreateTrade() {
   const queryClient = useQueryClient();
   return useMutation<CreateTradeResponse, Error, CreateTradeInput>({
-    mutationFn: (input) => postJson("/api/trades", input, "Could not open the trade"),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["trades", "list"] }),
+    // One key per submit: if the answer is lost and the request is retried, the server won't open a second trade.
+    mutationFn: (input) => postJson("/api/trades", input, "Could not open the trade", { idempotencyKey: newIdempotencyKey() }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["trades", "list"] });
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
   });
 }
 
@@ -53,11 +60,21 @@ export interface TradeActionResult {
 export function useTradeAction(tradeId: string) {
   const queryClient = useQueryClient();
   return useMutation<TradeActionResult, Error, TradeActionInput>({
-    mutationFn: (input) => postJson(`/api/trades/${encodeURIComponent(tradeId)}`, input, "The step failed"),
+    // If-Match: act only on the trade as shown (412 TRADE_CHANGED otherwise). One idempotency key per click.
+    mutationFn: (input) =>
+      postJson(`${tradeUrl(tradeId)}/actions`, input, "The step failed", {
+        idempotencyKey: newIdempotencyKey(),
+        ifMatch: lastEtag(tradeUrl(tradeId)),
+      }),
+    onError: (err) => {
+      // The trade moved on under the user: show them the new state.
+      if (err instanceof HttpError && err.status === 412) void queryClient.invalidateQueries({ queryKey: ["trade", tradeId] });
+    },
     onSuccess: (data) => {
       queryClient.setQueryData(["trade", tradeId], data.trade);
       void queryClient.invalidateQueries({ queryKey: ["trades", "list"] });
-      void queryClient.invalidateQueries({ queryKey: ["agents", "dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: AGENTS_DASHBOARD_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }
