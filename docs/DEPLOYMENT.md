@@ -25,6 +25,20 @@ Deploy in this order: evidence → demo bank → agents → web. Each step needs
 - Generate the agents API token once and use it on both sides:
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
 
+## Render: the Blueprint
+
+`render.yaml` at the repo root defines the evidence service and the agents, with their disks, health checks and every
+public setting. In the Render dashboard: **New → Blueprint → this repo**. Render then asks once for each secret
+(`sync: false`); paste them from your local `.env` files. After the first deploy:
+
+1. Copy the evidence URL into the agents' `EVIDENCE_URL`, and check that `<evidence>/v1/attester` shows the signer in
+   `ATTESTER_ADDRESS`.
+2. Copy the agents' generated `API_TOKEN` to Vercel as `AGENTS_API_TOKEN`.
+3. Create the Reclaim callback subscription for `https://<evidence>/reclaim/callback`.
+
+Demo Bank isn't in the Blueprint. Add it by hand (step 2 below) if you demo claims. The sections below describe the
+same settings, for setting a service up by hand.
+
 ## Render: shared settings
 
 The services are Bun workspaces that run TypeScript with `tsx`. For each one, create a **Web Service** from this repo
@@ -45,7 +59,10 @@ with:
   it the signer changes on every deploy and the contracts stop trusting it), `ATTESTER_ID_SALT`,
   `ATTESTER_CHAIN_ID=296`, `ATTESTER_VERIFYING_CONTRACT`, `CORS_ORIGINS=https://<your-web>.vercel.app`,
   `DEMO_BANK_URL=https://<demo-bank>.onrender.com`. Render sets `PORT`, and the service reads it.
-- Reclaim calls `POST /reclaim/callback`, so the service must be public.
+- Reclaim calls `POST /reclaim/callback`, so the service must be public. Create a Reclaim callback subscription for
+  `https://<evidence>.onrender.com/reclaim/callback` (see `apps/evidence/README.md`).
+- Proof sessions are saved to a JSON file. Attach a Render **Disk** at `/var/data` and set
+  `EVIDENCE_DATA_FILE=/var/data/evidence.json`, or sessions in progress are lost on every deploy.
 - Check that `GET /v1/attester` returns the signer that `ATTESTER_ADDRESS` in the agents' environment pins.
 
 ## 2. Demo Bank (`apps/demo-bank`)

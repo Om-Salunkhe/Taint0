@@ -1,0 +1,165 @@
+# Render Blueprint: the evidence service and the agents. See docs/DEPLOYMENT.md.
+# Render dashboard → New → Blueprint → pick this repo. Render asks for every `sync: false` value once, when the
+# Blueprint is first created; paste them from your local .env files. Never put a secret in this file.
+# Public IDs and contract addresses below match the .env.example files and packages/contracts/deployments.
+
+services:
+  # Bank proofs: starts Reclaim sessions, receives Reclaim's callback, signs EIP-712 attestations.
+  - type: web
+    name: taintzero-evidence
+    runtime: node
+    plan: starter # always on; free instances sleep and can't have a disk
+    region: oregon
+    branch: master
+    buildCommand: npm install -g bun && bun install --frozen-lockfile
+    startCommand: cd apps/evidence && npx tsx src/index.ts
+    healthCheckPath: /health
+    disk:
+      name: evidence-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: EVIDENCE_DATA_FILE # proof sessions survive restarts and deploys
+        value: /var/data/evidence.json
+      - key: RECLAIM_ORG_SECRET
+        sync: false
+      - key: RECLAIM_ORG_ETH_PRIVATE_KEY # leave empty unless the Reclaim org encrypts results
+        sync: false
+      - key: ATTESTER_PRIVATE_KEY # required: it must derive the ATTESTER_ADDRESS the agents pin
+        sync: false
+      - key: ATTESTER_ID_SALT
+        sync: false
+      - key: ATTESTER_CHAIN_ID
+        value: "296"
+      - key: ATTESTER_VERIFYING_CONTRACT
+        sync: false
+      - key: CORS_ORIGINS # e.g. https://<your-web>.vercel.app
+        sync: false
+      - key: DEMO_BANK_URL # public Demo Bank URL; only needed for hold (claim) proofs
+        sync: false
+      # PORT is set by Render.
+
+  # Buyer, seller, Sentinel, Vanguard, Alpha and recovery agents, their HTTP API, and Vanguard's x402 fraud check.
+  - type: web
+    name: taintzero-agents
+    runtime: node
+    plan: starter # always on: the agents listen to HCS topics
+    region: oregon
+    branch: master
+    buildCommand: npm install -g bun && bun install --frozen-lockfile
+    startCommand: cd apps/agents && npx tsx src/index.ts
+    healthCheckPath: /health
+    disk:
+      name: agents-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+
+      # HTTP API. The agents read API_PORT, not PORT, so both are pinned to the same value.
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: API_PORT
+        value: "10000"
+      - key: PORT
+        value: "10000"
+      - key: API_TOKEN # Render generates it; copy it to Vercel as AGENTS_API_TOKEN
+        generateValue: true
+      - key: AGENTS_DATA_FILE
+        value: /var/data/agents.sqlite
+
+      # Evidence service
+      - key: EVIDENCE_URL # https://taintzero-evidence.onrender.com (its public URL)
+        sync: false
+      - key: ATTESTER_ADDRESS # must equal the signer at <evidence>/v1/attester
+        value: "0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6"
+
+      # Vanguard's fraud check runs in this container and isn't exposed.
+      - key: FRAUD_CHECK_URL
+        value: http://localhost:4300
+      - key: FRAUD_PORT
+        value: "4300"
+      - key: X402_FACILITATOR_URL
+        value: https://api.testnet.blocky402.com
+
+      # Hedera
+      - key: HEDERA_NETWORK
+        value: testnet
+      - key: MIRROR_NODE_URL
+        value: https://testnet.mirrornode.hedera.com
+      - key: JSON_RPC_URL
+        value: https://testnet.hashio.io/api
+      - key: CHAIN_ID
+        value: "296"
+      - key: USDC_TOKEN_ID
+        value: 0.0.429274
+      # No HEDERA_OPERATOR_*: only scripts/setup-testnet.ts uses the operator, so its key stays off the server.
+
+      # HCS topics
+      - key: TOPIC_REQUESTS
+        value: 0.0.11742929
+      - key: TOPIC_QUOTES
+        value: 0.0.11742931
+      - key: TOPIC_DECISIONS
+        value: 0.0.11742934
+      - key: TOPIC_EVIDENCE
+        value: 0.0.11742937
+
+      # Agent accounts (IDs are public; keys are secrets)
+      - key: BUYER_ACCOUNT_ID
+        value: 0.0.11727238
+      - key: BUYER_PRIVATE_KEY
+        sync: false
+      - key: SELLER_ACCOUNT_ID
+        value: 0.0.11727232
+      - key: SELLER_PRIVATE_KEY
+        sync: false
+      - key: SENTINEL_ACCOUNT_ID
+        value: 0.0.11727204
+      - key: SENTINEL_PRIVATE_KEY
+        sync: false
+      - key: VANGUARD_ACCOUNT_ID
+        value: 0.0.11727213
+      - key: VANGUARD_PRIVATE_KEY
+        sync: false
+      - key: ALPHA_ACCOUNT_ID
+        value: 0.0.11727221
+      - key: ALPHA_PRIVATE_KEY
+        sync: false
+      - key: RECOVERY_ACCOUNT_ID
+        value: 0.0.11727224
+      - key: RECOVERY_PRIVATE_KEY
+        sync: false
+      - key: MATCHING_FEE_ACCOUNT
+        sync: false
+
+      # Contracts (packages/contracts/deployments)
+      - key: ESCROW_ADDRESS
+        value: "0x1e996D9323085C90969404eE71fDf7178820EB5a"
+      - key: POLICY_MANAGER_ADDRESS
+        value: "0xEeA3662fd0f5DDa5DeaFC26C5Da0eC9605C4F8B0"
+      - key: BUYER_LOCK_ADDRESS
+        value: "0xdEdFF856e37c234612B5686CD60f9921486D8935"
+      - key: SENTINEL_POOL_ADDRESS
+        value: "0x88632eDD9d7DBb4D55660fB8c8Bc86322e0f1D8b"
+      - key: VANGUARD_POOL_ADDRESS
+        value: "0x572D967fC6789eaF9e4f05Fc80efCE46F37d864a"
+      - key: ALPHA_POOL_ADDRESS
+        value: "0x66008623fC82554750F814D31b708E7935b988ca"
+
+      # Models
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: INSURER_MODEL
+        value: gpt-6-luna
+      - key: RECOVERY_MODEL
+        value: gpt-6-luna
+
+      # The buyer's payment QR code (optional)
+      - key: SELLER_UPI_ID
+        sync: false
+      - key: SELLER_UPI_NAME
+        sync: false
