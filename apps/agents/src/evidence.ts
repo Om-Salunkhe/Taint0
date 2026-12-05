@@ -46,8 +46,11 @@ export class EvidenceClient {
     return this.info;
   }
 
-  /** Starts a proof. `buyerWallet` (pass_sbi): the wallet the pass is bound to, which becomes the policy's buyer. */
-  startProof(tradeId: string, body: { check: CheckId; amountInr: number; utr?: string; buyerName?: string; buyerWallet?: string }) {
+  /**
+   * Starts a proof. For `pass_sbi`, `buyerWallet` becomes the policy's buyer and `sellerWallet` is the only seller who
+   * can use the pass; the service signs a wallet pass only when both are set.
+   */
+  startProof(tradeId: string, body: { check: CheckId; amountInr: number; utr?: string; buyerName?: string; buyerWallet?: string; sellerWallet?: string }) {
     return this.request<EvidenceProof>(`/v1/trades/${encodeURIComponent(tradeId)}/proofs`, { method: 'POST', body: JSON.stringify(body) });
   }
 
@@ -108,7 +111,7 @@ export function verifyPass(info: AttesterInfo, tradeId: string, a: Attestation |
 
 /**
  * The wallet pass PolicyManager.createPolicy takes: signed by the attester, for this trade and the same account as the
- * pass, not expired, and bound to `buyerWallet` when given (the wallet the escrow will pay).
+ * pass, not expired, and bound to `buyerWallet` (the wallet the escrow will pay) and `sellerWallet` when given.
  */
 export function verifyWalletPass(
   info: AttesterInfo,
@@ -116,15 +119,17 @@ export function verifyWalletPass(
   pass: Attestation,
   wp: WalletPass | undefined,
   buyerWallet?: string,
+  sellerWallet?: string,
   now = nowS(),
 ): Verified<WalletPass> {
-  if (!wp) return { ok: false, reason: 'no wallet pass (start pass_sbi with buyerWallet)' };
+  if (!wp) return { ok: false, reason: 'no wallet pass (start pass_sbi with buyerWallet and sellerWallet)' };
   const s = wp.statement;
   const bad =
     checkSigner(verifyTypedData(info.domain, info.walletPass.types, s, wp.signature), info) ??
     (s.tradeId !== tradeId ? 'wallet pass is for another trade' : undefined) ??
     (s.buyerId !== pass.statement.buyerId ? 'wallet pass is for another account' : undefined) ??
     (buyerWallet && s.buyerWallet.toLowerCase() !== buyerWallet.toLowerCase() ? 'wallet pass is bound to another wallet' : undefined) ??
+    (sellerWallet && s.sellerWallet.toLowerCase() !== sellerWallet.toLowerCase() ? 'wallet pass names another seller' : undefined) ??
     (s.expiresAt <= now ? 'wallet pass expired' : undefined);
   return bad ? { ok: false, reason: bad } : { ok: true, value: wp };
 }

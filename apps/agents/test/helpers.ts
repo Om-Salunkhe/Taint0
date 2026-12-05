@@ -72,10 +72,10 @@ export const ROWS = {
 
 /**
  * A buyer's pass for `tradeId`, signed by the evidence service's attester, as GET /v1/trades/:id returns it. With
- * `buyerWallet`, it carries the wallet pass bound to that wallet, as PolicyManager.createPolicy takes it.
+ * `buyerWallet` and `sellerWallet`, it carries the wallet pass for them, as PolicyManager.createPolicy takes it.
  */
-export function signedTrade(tradeId: string, amountInr: number, rows: Record<string, string>, account = '30123456789', buyerWallet?: string): TradeEvidence {
-  const input = { tradeId, amountInr, ...(buyerWallet ? { buyerWallet } : {}) };
+export function signedTrade(tradeId: string, amountInr: number, rows: Record<string, string>, account = '30123456789', buyerWallet?: string, sellerWallet?: string): TradeEvidence {
+  const input = { tradeId, amountInr, ...(buyerWallet ? { buyerWallet } : {}), ...(sellerWallet ? { sellerWallet } : {}) };
   const e = evaluate('pass_sbi', input, proof(tradeId, { account_number: account, account_holder_name: 'ASHA RAO', ...rows }), new Date());
   return {
     tradeId,
@@ -221,6 +221,8 @@ export function fakeChain() {
     cancel: call('cancel'),
     close: call('close'),
     repay: call('repay'),
+    marginOwed: async () => 0n,
+    withdrawMargin: call('withdrawMargin'),
     writeOff: call('writeOff'),
     claimSucceeded: async (tx: string, tradeId: string) => paidClaims.has(`${tx}:${tradeId}`),
     getPolicy: async (tradeId: string): Promise<PolicyView> => ({ ...none, ...policies.get(tradeId) }),

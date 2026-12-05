@@ -14,7 +14,7 @@ import type { QuoteStatement } from './quote.js';
 const ATT =
   'tuple(string tradeId,string check,bool pass,bytes32 buyerId,bytes32 utrHash,bool salary,bool ageVerified,uint64 proofTimestamp,uint64 attestedAt,uint64 expiresAt)';
 const PASS =
-  'tuple(string tradeId,address buyerWallet,bytes32 buyerId,bool salary,bool ageVerified,uint64 proofTimestamp,uint64 attestedAt,uint64 expiresAt)';
+  'tuple(string tradeId,address buyerWallet,address sellerWallet,bytes32 buyerId,bool salary,bool ageVerified,uint64 proofTimestamp,uint64 attestedAt,uint64 expiresAt)';
 const HOLD = 'tuple(string tradeId,bytes32 holdRefHash,bytes32 utrHash,uint64 amountPaise,uint64 holdDate,uint64 attestedAt,uint64 expiresAt)';
 const OFFER = 'tuple(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps)';
 const QUOTE = `tuple(string tradeId,address insurer,address seller,uint64 tradeMicroUsdc,uint64 tradePaise,uint64 expiresAt,${OFFER}[] offers)`;
@@ -45,6 +45,8 @@ export const POLICY_MANAGER_ABI = [
   'function minCoverDuration() view returns (uint64)',
   'function maxCoverDuration() view returns (uint64)',
   'function debtOf(address seller) view returns (uint256)',
+  'function withdrawMargin(address to)',
+  'function marginOwed(address insurer) view returns (uint256)',
 ];
 
 export const POOL_ABI = ['function getPoolMetrics() view returns (uint256 balance, uint256 reserved)'];
@@ -175,9 +177,12 @@ export class Chain {
     return this.send(this.escrow(role).release(tradeId, att(payment), payment.signature, this.gas('escrow')));
   }
 
-  /** A signed `payment_match` that failed: the USDC and the fees go back to the seller and the policy is cancelled. */
-  refundOnMismatch(role: 'buyer' | 'seller', tradeId: string, payment: Attestation) {
-    return this.send(this.escrow(role).refundOnMismatch(tradeId, att(payment), payment.signature, this.gas('escrow')));
+  /**
+   * A signed `payment_match` that failed: the USDC and the fees go back to the seller and the policy is cancelled.
+   * Escrow accepts it from the buyer only, so a seller can't refund with an old failed match.
+   */
+  refundOnMismatch(tradeId: string, payment: Attestation) {
+    return this.send(this.escrow('buyer').refundOnMismatch(tradeId, att(payment), payment.signature, this.gas('escrow')));
   }
 
   /** No release by the deadline: the USDC and the fees go back to the seller. Anyone may call it. */
@@ -244,6 +249,16 @@ export class Chain {
     if (!tx || !receipt || receipt.status !== 1 || tx.to?.toLowerCase() !== pm.toLowerCase()) return false;
     const call = POLICY_MANAGER.parseTransaction({ data: tx.data });
     return call?.name === 'claim' && call.args[0] === tradeId;
+  }
+
+  /** Margins PolicyManager has credited to this insurer and not yet paid out (micro-USDC). */
+  async marginOwed(role: Role): Promise<bigint> {
+    return BigInt(await this.policyManager().marginOwed(this.wallet(role).address));
+  }
+
+  /** Pays an insurer's credited margins to its own wallet. */
+  withdrawMargin(role: Role) {
+    return this.send(this.policyManager(role).withdrawMargin(this.wallet(role).address, this.gas('policy')));
   }
 
   async poolMetrics(pool: string): Promise<{ balance: bigint; reserved: bigint }> {

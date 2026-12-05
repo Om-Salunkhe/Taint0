@@ -331,7 +331,7 @@ export class Seller {
       const pass = verifyPass(info, t.tradeId, ev?.pass?.attestation);
       if (!pass.ok) throw new Error(`bank proof: ${pass.reason}`);
       // The policy's buyer is the wallet the pass is bound to; the escrow pays the USDC there.
-      const walletPass = verifyWalletPass(info, t.tradeId, pass.value, ev?.pass?.walletPass);
+      const walletPass = verifyWalletPass(info, t.tradeId, pass.value, ev?.pass?.walletPass, undefined, this.wallet);
       if (!walletPass.ok) throw new Error(`wallet pass: ${walletPass.reason}`);
       const range = await chain.coverDurationRange();
       const cover = t.request.coverSeconds;
@@ -405,6 +405,14 @@ export class Seller {
     const { cfg, store, chain } = this.d;
     const t = this.get(tradeId);
     if (!t?.locked || (t.phase !== 'insured' && t.phase !== 'payment_proving')) return t;
+    // The buyer may have refunded on a failed match, which cancels the policy: then there is nothing left to expire.
+    const status = await chain.getPolicy(tradeId).then((p) => p.status, () => undefined);
+    if (status === 'Cancelled') {
+      t.phase = 'refunded';
+      this.note(t, 'the buyer refunded the escrow: USDC and fee are back with the seller');
+      this.save(t);
+      return t;
+    }
     if (store.messages('evidence', tradeId).some((m) => (m.body as EvidenceMsg).evidence === 'payment')) {
       this.note(t, 'payment matched before the deadline; nothing to expire');
       this.save(t);
@@ -429,21 +437,6 @@ export class Seller {
     }
     this.save(t);
     return t;
-  }
-
-  /** A signed payment mismatch: the USDC goes back to the seller and the policy is cancelled. */
-  private async refund(t: SellerTrade, payment: Attestation, failed: string[]) {
-    this.note(t, `payment didn't match: ${failed.join('; ') || 'see the evidence service'}`);
-    try {
-      const tx = await this.d.chain.refundOnMismatch('seller', t.tradeId, payment);
-      t.chain.push(`refundOnMismatch ${tx}`);
-      t.phase = 'refunded';
-      clearTimeout(this.expiryTimers.get(t.tradeId));
-      this.note(t, 'USDC refunded to the seller; policy cancelled');
-    } catch (err) {
-      t.phase = 'insured';
-      this.note(t, err instanceof ContractsNotReady ? err.message : `refundOnMismatch failed: ${message(err)}`);
-    }
   }
 
   /** Starts the seller's UPI proof (`upi_received_sbi`). Returns the page the seller opens to sign in to the bank. */
@@ -480,7 +473,9 @@ export class Seller {
       clearTimeout(this.expiryTimers.get(tradeId));
       this.note(after, 'payment matched on both sides');
     } else if (outcome.status === 'mismatch') {
-      await this.refund(after, outcome.attestation, outcome.failed);
+      // Only the buyer may refund early; the expiry timer still returns the USDC if it doesn't.
+      after.phase = 'insured';
+      this.note(after, `payment didn't match: ${outcome.failed.join('; ') || 'see the evidence service'}; waiting for the buyer's refund or the deadline`);
     } else {
       after.phase = 'insured';
       this.note(after, 'payment not matched yet');
@@ -619,7 +614,7 @@ export type PaymentOutcome =
 
 /**
  * Posts the both-sides payment match once (buyer or seller, whoever sees it first) and releases the USDC if contracts
- * exist. A match the evidence service signed as failed comes back as a mismatch, for the seller's refund.
+ * exist. A match the evidence service signed as failed comes back as a mismatch, for the buyer's refund.
  */
 export async function postPaymentEvidence(
   d: { cfg: Config; store: Store; evidence: EvidenceClient; chain: Chain; hedera: Client; publish?: Publish },

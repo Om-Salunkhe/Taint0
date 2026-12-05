@@ -57,7 +57,7 @@ export interface InsurerDeps {
   hedera: Client;
   anthropic: Anthropic;
   /** Contract reads and calls: checking a posted claim was paid, reading a policy's state, closing ended policies. */
-  chain: Pick<Chain, 'claimSucceeded' | 'close' | 'getPolicy' | 'claimGrace'>;
+  chain: Pick<Chain, 'claimSucceeded' | 'close' | 'getPolicy' | 'claimGrace' | 'marginOwed' | 'withdrawMargin'>;
   /** Resolves the seller's account to the EVM address the quote names. */
   mirror: Pick<Mirror, 'evmAddress'>;
   /** Alpha only: buys Vanguard's fraud check over x402. */
@@ -575,7 +575,21 @@ export class Insurer {
    * the first insurer named in the decision calls PolicyManager.close, which frees every insurer's share. Without
    * contracts, a record closes when the decision's period ends.
    */
+  /** Withdraws any margins PolicyManager has credited to this insurer. */
+  private async withdrawMargins() {
+    const { key, chain } = this.d;
+    try {
+      const owed = await chain.marginOwed(key);
+      if (owed === 0n) return;
+      const tx = await chain.withdrawMargin(key);
+      this.d.log(`[${key}] withdrew ${Number(owed) / 1e6} USDC of margins (${tx})`);
+    } catch (err) {
+      if (!(err instanceof ContractsNotReady)) this.d.log(`[${key}] margin withdrawal failed: ${(err as Error).message}`);
+    }
+  }
+
   async sweep() {
+    await this.withdrawMargins();
     const { store, key, chain } = this.d;
     const now = nowS();
     let grace: number | undefined;

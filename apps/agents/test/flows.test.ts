@@ -1,20 +1,23 @@
 // The contract-facing flows, offline, against a recording stand-in for the contracts: the payment deadline and lock,
-// expiry and its retry after markPaymentStarted, the refund on a signed mismatch, claiming before the hold is posted,
+// expiry and its retry after markPaymentStarted, the buyer's refund on a signed mismatch, claiming before the hold is posted,
 // the recovery case on a paid claim only, re-checks and repayment, and the buyer's silent-seller rule. Statements are
 // signed by the real evidence-service code.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Client } from '@hiero-ledger/sdk';
-import { Wallet } from 'ethers';
+import { Interface, Wallet, type InterfaceAbi } from 'ethers';
 import { attesterInfo } from '../../evidence/src/attester.js';
 import type { EvidenceProof, TradeEvidence } from '../../evidence/src/types.js';
 import { Buyer, markPaymentStartedAt, type BuyerTrade } from '../src/buyer.js';
+import { ESCROW_ABI, POLICY_MANAGER_ABI, POOL_ABI } from '../src/chain.js';
 import type { TopicName } from '../src/config.js';
 import { holdRecheckOutcome, verifyFailedPayment, verifyWalletPass, type EvidenceClient } from '../src/evidence.js';
 import { dateToTs, type Mirror } from '../src/hedera.js';
 import { DecisionMsg, EvidenceMsg, RequestMsg } from '../src/messages.js';
 import { payoutMicro } from '../src/pricing.js';
 import { quoteDomain, signQuote } from '../src/quote.js';
+import { Insurer } from '../src/insurer.js';
 import { Recovery } from '../src/recovery.js';
 import { Seller } from '../src/seller.js';
 import {
@@ -79,7 +82,7 @@ const successProof = (check: EvidenceProof['check']): EvidenceProof => {
  * and the seller's decision (which creates the policy and locks the USDC).
  */
 async function insure(tradeId: string, account: string, coverSeconds = 3_600) {
-  const t = signedTrade(tradeId, 500, ROWS.salaried, account, buyerWallet.address);
+  const t = signedTrade(tradeId, 500, ROWS.salaried, account, buyerWallet.address, seller.wallet);
   trades.set(tradeId, t);
   const req = requestFor(cfg, t, '5600000', coverSeconds);
   const requestAt = new Date(Date.now() - 1000);
@@ -106,6 +109,14 @@ async function insure(tradeId: string, account: string, coverSeconds = 3_600) {
   });
   await seller.decide(tradeId);
   return t;
+}
+
+// ---- The agents' ABIs against the deployed contracts: same functions, same argument types ----
+for (const [name, abi] of [['Escrow', ESCROW_ABI], ['PolicyManager', POLICY_MANAGER_ABI], ['InsurancePool', POOL_ABI]] as const) {
+  const file = new URL(`../../../packages/contracts/deployments/abi/${name}.json`, import.meta.url);
+  const json = JSON.parse(readFileSync(file, 'utf8')) as InterfaceAbi | { abi: InterfaceAbi };
+  const deployed = new Interface('abi' in (json as object) ? (json as { abi: InterfaceAbi }).abi : (json as InterfaceAbi));
+  new Interface(abi).forEachFunction((f) => assert.ok(deployed.getFunction(f.selector), `${name}.${f.format()} is not in the deployed ABI`));
 }
 
 // ---- Pure rules ----
@@ -221,7 +232,7 @@ store.saveMessage({ topic: 'evidence', seq, tradeId: 'tz-f4', payer: cfg.account
 await seller.expire('tz-f4');
 assert.equal(contracts.called('expire').length, 2, 'no third expire');
 
-// ---- 3. A signed mismatch refunds the seller ----
+// ---- 3. A signed mismatch: only the buyer's agent refunds ----
 const t3 = await insure('tz-f3', '30123456783');
 const mismatched = withMismatchedPayment(t3, '412345678903', '30123456783');
 assert.equal(mismatched.payment!.pass, false);
@@ -230,10 +241,50 @@ assert.equal(verifyFailedPayment(info, 'tz-f1', trades.get('tz-f1')!.payment!.at
 trades.set('tz-f3', mismatched);
 scripted.push(successProof('upi_received_sbi'));
 await seller.startPaymentProof('tz-f3', '412345678903');
-await until(() => seller.get('tz-f3')?.phase === 'refunded', 'refunded');
-const refund = contracts.called('refundOnMismatch')[0].args as [string, string, { statement: { pass: boolean } }];
-assert.deepEqual([refund[0], refund[1], refund[2].statement.pass], ['seller', 'tz-f3', false]);
+await until(() => !!seller.get('tz-f3')?.notes.some((n) => /didn't match/.test(n)), 'the seller sees the mismatch');
+assert.equal(seller.get('tz-f3')!.phase, 'insured');
+assert.equal(contracts.called('refundOnMismatch').length, 0, 'the seller never refunds');
+
+const buyer = new Buyer({
+  cfg,
+  store,
+  evidence,
+  chain: contracts.chain,
+  mirror: { evmAddress: async () => seller.wallet.toLowerCase() } as unknown as Mirror,
+  hedera: {} as Client,
+  log: () => {},
+  publish,
+});
+store.saveWorkflow('buyer', 'tz-f3', {
+  tradeId: 'tz-f3',
+  phase: 'requested',
+  amountInr: 500,
+  amountMicroUsdc: '5600000',
+  coverSeconds: 3_600,
+  seller: cfg.accounts.seller.id,
+  passProof: { id: 'p', url: 'https://verify.invalid/p', status: 'success' },
+  notes: [],
+} satisfies BuyerTrade);
+scripted.push(successProof('upi_sent_sbi'));
+await buyer.startPayment('tz-f3', '412345678903');
+await until(() => contracts.called('refundOnMismatch').length === 1, 'the buyer refunds');
+const refund = contracts.called('refundOnMismatch')[0].args as [string, { statement: { pass: boolean } }];
+assert.deepEqual([refund[0], refund[1].statement.pass], ['tz-f3', false]);
 assert.equal(contracts.called('release').length, 1, 'no release on a mismatch');
+
+const expiries = contracts.called('expire').length;
+contracts.policies.set('tz-f3', { status: 'Cancelled' });
+await seller.expire('tz-f3');
+assert.equal(seller.get('tz-f3')!.phase, 'refunded', 'the seller sees the refund at its deadline');
+assert.equal(contracts.called('expire').length, expiries);
+
+// ---- Margins: the insurer's sweep withdraws what is owed, and nothing when nothing is ----
+const insurer = new Insurer({ cfg, key: 'sentinel', store: memoryStore(), chain: contracts.chain, log: () => {} } as unknown as ConstructorParameters<typeof Insurer>[0]);
+await insurer.sweep();
+assert.equal(contracts.called('withdrawMargin').length, 0);
+(contracts.chain as unknown as { marginOwed: () => Promise<bigint> }).marginOwed = async () => 5_000n;
+await insurer.sweep();
+assert.deepEqual(contracts.called('withdrawMargin').map((c) => c.args), [['sentinel']]);
 
 // ---- v2 rules: the cover length, a lock that fails, the wallet pass ----
 const createdBefore = contracts.called('createPolicy').length;
@@ -255,6 +306,8 @@ assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.wall
 assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, sentinel.address).ok, false, 'bound to the wallet');
 assert.equal(verifyWalletPass(info, 'tz-f9', tw.pass!.attestation, tw.pass!.walletPass).ok, false, 'bound to the trade');
 assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, undefined).ok, false);
+assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, undefined, seller.wallet).ok, true);
+assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, undefined, sentinel.address).ok, false, 'names the seller');
 
 // ---- Hold re-checks: what counts as lifted ----
 assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Lifted')), 'lifted');
@@ -263,11 +316,11 @@ assert.equal(holdRecheckOutcome(info, 'tz-f9', holdProof('tz-f1', 500, utr, 'Lif
 assert.equal(holdRecheckOutcome(info, 'tz-f1', { ...holdProof('tz-f1', 500, utr, 'Lifted'), status: 'error' }), 'unclear');
 assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Lifted', 500, '412345678999')), 'unclear', "a lifted hold on another UTR isn't this one");
 
-// ---- The buyer: binds the pass to its wallet; posts the pass's hash; marks payment started only while the seller is silent ----
-const buyer = new Buyer({ cfg, store, evidence, chain: contracts.chain, hedera: {} as Client, log: () => {}, publish });
+// ---- The buyer: binds the pass to its wallet and the seller's; posts the pass's hash; marks payment started only while the seller is silent ----
 scripted.push({ ...successProof('pass_sbi'), pass: false });
 await buyer.startTrade({ amountInr: 500, amountUsdc: 5.6, coverHours: 1 });
 assert.equal(String(stub.started.at(-1)!.body.buyerWallet).toLowerCase(), buyerWallet.address.toLowerCase(), 'pass_sbi is bound to the buyer wallet');
+assert.equal(String(stub.started.at(-1)!.body.sellerWallet).toLowerCase(), seller.wallet.toLowerCase(), 'pass_sbi names the seller');
 const tb = signedTrade('tz-b1', 500, ROWS.salaried, '30123456791');
 trades.set('tz-b1', tb);
 scripted.push({ ...successProof('pass_sbi') });

@@ -195,13 +195,13 @@ As of 5 December 2026:
 
 | Part                 | Where                                                                                      | State                                                                |
 | -------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| **Web app**          | `apps/web` on `master`                                                                     | Runs on mock data and still shows the earlier one-firm design        |
-| **Contracts (v2)**   | [`contracts` branch](https://github.com/Om-Salunkhe/Taint0/tree/contracts)                 | Deployed to Hedera testnet; 72 local tests pass; not yet on `master` |
-| **Evidence service** | [`contracts` branch](https://github.com/Om-Salunkhe/Taint0/tree/contracts/apps/evidence)   | Offline tests pass; not yet on `master`                              |
-| **Agents, Demo Bank** | Not yet in this repository                                                                | Not yet run live                                                     |
+| **Web app**          | `apps/web`                                                                                 | Runs on mock data and still shows the earlier one-firm design        |
+| **Contracts (v2)**   | `packages/contracts`                                                                       | Deployed to Hedera testnet; 72 local tests pass                      |
+| **Evidence service** | `apps/evidence`                                                                            | Offline tests pass                                                   |
+| **Agents, Demo Bank** | `apps/agents`, `apps/demo-bank`                                                           | Offline tests pass; not yet run live                                 |
 | **Full trade on testnet** |                                                                                       | Not yet run                                                          |
 
-Contract addresses and the interface are in [`docs/CONTRACTS_V2.md`](https://github.com/Om-Salunkhe/Taint0/blob/contracts/docs/CONTRACTS_V2.md) on the `contracts` branch. [`docs/CONTRACTS_GUIDE.md`](./docs/CONTRACTS_GUIDE.md) on `master` describes the earlier v1 contracts.
+Contract addresses and the interface are in [`docs/CONTRACTS_V2.md`](./docs/CONTRACTS_V2.md). [`docs/CONTRACTS_GUIDE.md`](./docs/CONTRACTS_GUIDE.md) describes the earlier v1 contracts.
 
 ---
 
@@ -222,7 +222,17 @@ bun run dev:web
 ```bash
 bun run build        # Production build
 bun run start        # Start production server
+bun run test         # Evidence, Demo Bank and agent tests
+bun run typecheck    # Type-check the services
+
+bun run dev:evidence    # Evidence service
+bun run dev:demo-bank   # Labelled test bank
+bun run dev:agents      # The six agents
+bun run setup:testnet   # Create the Hedera topics and agent settings
+bun run trade           # Guided end-to-end trade
 ```
+
+Each service needs its own `.env`; start from its `.env.example` and read its README.
 
 ---
 

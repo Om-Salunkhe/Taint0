@@ -7,11 +7,12 @@ import { randomBytes } from 'node:crypto';
 import type { Client } from '@hiero-ledger/sdk';
 import { ContractsNotReady, type Chain } from './chain.js';
 import type { Config } from './config.js';
-import { attestationHash, riskHash, verifyPass, verifyRisk, type EvidenceClient } from './evidence.js';
+import { attestationHash, riskHash, verifyPass, verifyRisk, type Attestation, type EvidenceClient } from './evidence.js';
 import { submitMessage } from './hedera.js';
 import { evmWallet } from './keys.js';
 import { encode, type DecisionMsg, type EvidenceMsg, type RequestMsg } from './messages.js';
 import { postPaymentEvidence } from './seller.js';
+import type { Mirror } from './hedera.js';
 import type { Store } from './store.js';
 
 type Publish = (topicId: string, json: string) => Promise<{ sequence: number; transactionId: string }>;
@@ -49,6 +50,8 @@ export class Buyer {
       store: Store;
       evidence: EvidenceClient;
       chain: Chain;
+      /** Looks up the seller's wallet, which the buyer's pass names. */
+      mirror: Mirror;
       hedera: Client;
       log: (line: string) => void;
       /** Posts to a topic; defaults to a real Hedera submit with the buyer's client. Replaced only in tests. */
@@ -85,13 +88,19 @@ export class Buyer {
     return evmWallet(this.d.cfg.accounts.buyer.key).address;
   }
 
-  /** Opens a trade: starts the bank proof (bound to the buyer's wallet) and returns the page where the buyer signs in. */
+  /**
+   * Opens a trade: starts the bank proof, bound to the buyer's wallet and naming the seller's, and returns the page
+   * where the buyer signs in.
+   */
   async startTrade(input: { amountInr: number; amountUsdc: number; coverHours: number; buyerName?: string; seller?: string }) {
     const tradeId = `tz-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const seller = input.seller ?? this.d.cfg.accounts.seller.id;
+    const sellerWallet = await this.d.mirror.evmAddress(seller);
     const p = await this.d.evidence.startProof(tradeId, {
       check: 'pass_sbi',
       amountInr: input.amountInr,
       buyerWallet: this.wallet,
+      sellerWallet,
       ...(input.buyerName ? { buyerName: input.buyerName } : {}),
     });
     const t: BuyerTrade = {
@@ -101,7 +110,7 @@ export class Buyer {
       amountMicroUsdc: BigInt(Math.round(input.amountUsdc * 1_000_000)).toString(),
       coverSeconds: Math.round(input.coverHours * 3600),
       buyerName: input.buyerName,
-      seller: input.seller ?? this.d.cfg.accounts.seller.id,
+      seller,
       passProof: { id: p.id, url: p.verificationUrl, status: p.status },
       notes: [],
     };
@@ -231,10 +240,21 @@ export class Buyer {
       outcome.status === 'matched'
         ? 'payment matched on both sides'
         : outcome.status === 'mismatch'
-          ? "payment didn't match; the seller's agent refunds the escrow"
+          ? `payment didn't match: ${outcome.failed.join('; ') || 'see the evidence service'}`
           : 'payment not matched yet',
     );
+    if (outcome.status === 'mismatch') await this.refund(after, outcome.attestation);
     this.save(after);
+  }
+
+  /** A signed payment mismatch: the buyer returns the escrowed USDC to the seller, which cancels the policy. */
+  private async refund(t: BuyerTrade, payment: Attestation) {
+    try {
+      const tx = await this.d.chain.refundOnMismatch(t.tradeId, payment);
+      this.note(t, `escrow refunded to the seller (${tx})`);
+    } catch (err) {
+      this.note(t, err instanceof ContractsNotReady ? err.message : `refundOnMismatch failed: ${(err as Error).message}`);
+    }
   }
 
   private scheduleMark(tradeId: string, atS: number) {

@@ -5,8 +5,8 @@ buyer, seller and recovery agents. The design is the Claude Doc "Taint Zero: age
 
 | Agent | Uses Claude | What it does |
 | --- | --- | --- |
-| Buyer | No | Starts the buyer's bank proof (`pass_sbi`), checks the signed result, posts the trade request and the pass's hash; after the UPI payment, starts `upi_sent_sbi` and posts the payment match; calls `markPaymentStarted` only if the seller is still silent 5 minutes before the payment deadline |
-| Seller | No | Waits for the quote window, checks each menu's signature, picks a cover level by the seller's rule and the cheapest valid offers at it (split by largest share), posts the decision with the payment deadline, creates the policy and locks the USDC until then. Then `upi_received_sbi`: a match releases, a signed mismatch calls `refundOnMismatch`, no release by the deadline calls `expire`. If the bank holds the money: `hold_demo`, `claim`, and only then the hold record with the claim's transaction; `repay` once the hold is lifted |
+| Buyer | No | Starts the buyer's bank proof (`pass_sbi`), checks the signed result, posts the trade request and the pass's hash; after the UPI payment, starts `upi_sent_sbi` and posts the payment match; calls `markPaymentStarted` only if the seller is still silent 5 minutes before the payment deadline; on a signed mismatch calls `refundOnMismatch` |
+| Seller | No | Waits for the quote window, checks each menu's signature, picks a cover level by the seller's rule and the cheapest valid offers at it (split by largest share), posts the decision with the payment deadline, creates the policy and locks the USDC until then. Then `upi_received_sbi`: a match releases; on a signed mismatch it waits for the buyer's refund; no release by the deadline calls `expire`. If the bank holds the money: `hold_demo`, `claim`, and only then the hold record with the claim's transaction; `repay` once the hold is lifted |
 | Sentinel, Vanguard, Alpha | Claude Haiku 5.5 | Check the bank proof themselves, apply their limits, price each cover level with the shared formula, let Claude choose which levels to offer and the fee for each inside a band, check every offer in code, sign one EIP-712 quote over the menu and post it with a reason and a hash of every step |
 | Recovery | Claude Opus 5.5 | On a paid claim (its transaction checked on-chain): builds the evidence pack, posts its hash, drafts the seller's letter to the bank, tracks the 20-day deadline; on each reminder date asks the seller to re-check the hold, and when a re-check shows it lifted asks the seller's agent to repay |
 
@@ -147,24 +147,25 @@ gas limit from `config/agents.json` (`gasLimits`), because Hedera can't estimate
   The seller and the rupee amount are signed, so nobody else can use a quote and `claim` can convert a hold's paise.
 - **PolicyManager**
   - `createPolicy(tradeId, coverPct, coverDuration, Pick[] picks, PassAttestation pass, passSig)`: the cover length
-    in seconds (1 hour to 90 days); the cover starts at release. The pass is the buyer's wallet pass.
+    in seconds (1 hour to 90 days); the cover starts at release. The pass is the buyer's wallet pass, which only the seller it names can use.
   - `cancel(tradeId)` after the lock window, for a policy never locked: the fees go back to the seller.
   - `claim(tradeId, HoldAttestation, sig)` pays min(amount held, cover) by share, up to `endsAt + claimGrace`.
   - `close(tradeId)` after `endsAt + claimGrace`; `repay(amount)`; `writeOff(tradeId, evidenceHash)` proposes, and the
     team owner confirms with `confirmWriteOff`.
-  - Reads: `getPolicy`, `claimGrace`, `minCoverDuration`, `maxCoverDuration`, `debtOf`.
+  - `withdrawMargin(to)`: an insurer takes the margins credited to it at release.
+  - Reads: `getPolicy`, `claimGrace`, `minCoverDuration`, `maxCoverDuration`, `debtOf`, `marginOwed`.
 - **Escrow**: `lock(tradeId, buyer, amount, deadline)` with exactly the policy's buyer and amount, within the lock
-  window; `markPaymentStarted`; `release`; `refundOnMismatch` (a `payment_match` signed with `pass = false`);
+  window; `markPaymentStarted`; `release`; `refundOnMismatch` (buyer only; a `payment_match` signed with `pass = false`);
   `expire`.
 - **InsurancePool**: `getPoolMetrics() → (balance, reserved)`.
 - **Who calls what**
   - Seller: `createPolicy` (approving PolicyManager for the fees), then `lock` to the pass's wallet with the
-    decision's `payBy` (approving Escrow for the trade amount); `cancel` if the lock failed; `release` or
-    `refundOnMismatch`; `expire` after the deadline, once more after the `markPaymentStarted` extension if the first
+    decision's `payBy` (approving Escrow for the trade amount); `cancel` if the lock failed; `release`; `expire` after the deadline, once more after the `markPaymentStarted` extension if the first
     is refused; `claim` within the on-chain cover period; `repay`.
-  - Buyer: starts `pass_sbi` with its wallet; `markPaymentStarted` when the seller is silent; `release`.
+  - Buyer: starts `pass_sbi` with its wallet and the seller's; `markPaymentStarted` when the seller is silent; `release`
+    or `refundOnMismatch`.
   - Insurers: sign quotes naming the seller's wallet; the sweep reads each policy and, after the claim grace, the
-    first insurer the decision names calls `close`. Recovery: `writeOff`, after a team member's approval.
+    first insurer the decision names calls `close`. Each sweep also calls `withdrawMargin` when margins are owed. Recovery: `writeOff`, after a team member's approval.
   - Insurers and recovery read a claim's transaction and receipt to check it is a successful `claim` for the trade.
 - **Attestations** use the evidence service's domain, as `GET /v1/attester` serves it (`verifyingContract` = the
   verifier).
