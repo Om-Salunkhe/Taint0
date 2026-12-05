@@ -13,6 +13,7 @@ import { evmWallet } from './keys.js';
 import { encode, type DecisionMsg, type EvidenceMsg, type RequestMsg } from './messages.js';
 import { postPaymentEvidence } from './seller.js';
 import type { Mirror } from './hedera.js';
+import { fitSale } from './premium.js';
 import type { Store } from './store.js';
 
 type Publish = (topicId: string, json: string) => Promise<{ sequence: number; transactionId: string }>;
@@ -96,9 +97,21 @@ export class Buyer {
     const tradeId = `tz-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const seller = input.seller ?? this.d.cfg.accounts.seller.id;
     const sellerWallet = await this.d.mirror.evmAddress(seller);
+    // The premium has to fit before the bank proof, which fixes the rupee amount.
+    const asked = { amountMicro: BigInt(Math.round(input.amountUsdc * 1_000_000)), amountPaise: BigInt(Math.round(input.amountInr * 100)) };
+    let sale = { ...asked, reduced: false };
+    let unchecked: string | undefined;
+    let balanceMicro: bigint | undefined;
+    try {
+      balanceMicro = await this.d.mirror.tokenBalance(seller, this.d.cfg.usdcTokenId);
+    } catch (err) {
+      unchecked = (err as Error).message;
+    }
+    if (balanceMicro !== undefined) sale = fitSale({ ...asked, balanceMicro, maxFeeBps: this.d.cfg.seller.maxFeeBps });
+    const amountInr = Number(sale.amountPaise) / 100;
     const p = await this.d.evidence.startProof(tradeId, {
       check: 'pass_sbi',
-      amountInr: input.amountInr,
+      amountInr,
       buyerWallet: this.wallet,
       sellerWallet,
       ...(input.buyerName ? { buyerName: input.buyerName } : {}),
@@ -106,8 +119,8 @@ export class Buyer {
     const t: BuyerTrade = {
       tradeId,
       phase: 'proving',
-      amountInr: input.amountInr,
-      amountMicroUsdc: BigInt(Math.round(input.amountUsdc * 1_000_000)).toString(),
+      amountInr,
+      amountMicroUsdc: sale.amountMicro.toString(),
       coverSeconds: Math.round(input.coverHours * 3600),
       buyerName: input.buyerName,
       seller,
@@ -115,9 +128,11 @@ export class Buyer {
       notes: [],
     };
     this.note(t, 'bank proof started; waiting for the buyer to sign in');
+    if (sale.reduced) this.note(t, `sale reduced to ${Number(sale.amountMicro) / 1e6} USDC for ₹${amountInr}, leaving room for the premium`);
+    if (unchecked) this.note(t, `seller's balance not checked: ${unchecked}`);
     this.save(t);
     void this.finishPass(tradeId).catch((err) => this.d.log(`[buyer] ${tradeId} bank proof failed: ${err.message}`));
-    return { tradeId, verificationUrl: p.verificationUrl };
+    return { tradeId, verificationUrl: p.verificationUrl, amountInr, amountUsdc: Number(sale.amountMicro) / 1e6, reduced: sale.reduced };
   }
 
   /** Waits for the bank proof, checks it, then posts the request and the pass's hash. Exposed for tests. */

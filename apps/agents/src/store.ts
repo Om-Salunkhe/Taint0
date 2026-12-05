@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS workflows (role TEXT NOT NULL, trade_id TEXT NOT NULL
   PRIMARY KEY (role, trade_id));
 `;
 
+/** `choice`: the seller's cover choice for a trade. `listing`: a buyer in the matching agent's directory. */
+export type WorkflowRole = 'buyer' | 'seller' | 'recovery' | 'choice' | 'listing';
+
 export interface StoredMessage {
   topic: TopicName;
   seq: number;
@@ -334,18 +337,18 @@ export class Store {
 
   // ---- buyer, seller and recovery workflows ----
 
-  saveWorkflow<T>(role: 'buyer' | 'seller' | 'recovery', tradeId: string, state: T) {
+  saveWorkflow<T>(role: WorkflowRole, tradeId: string, state: T) {
     this.db
       .prepare('INSERT INTO workflows (role, trade_id, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(role, trade_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at')
       .run(role, tradeId, JSON.stringify(state), new Date().toISOString());
   }
 
-  workflow<T>(role: 'buyer' | 'seller' | 'recovery', tradeId: string): T | undefined {
+  workflow<T>(role: WorkflowRole, tradeId: string): T | undefined {
     const r = this.db.prepare('SELECT state FROM workflows WHERE role = ? AND trade_id = ?').get(role, tradeId) as Row | undefined;
     return r ? (JSON.parse(String(r.state)) as T) : undefined;
   }
 
-  workflows<T>(role: 'buyer' | 'seller' | 'recovery'): T[] {
+  workflows<T>(role: WorkflowRole): T[] {
     return (this.db.prepare('SELECT state FROM workflows WHERE role = ? ORDER BY updated_at DESC').all(role) as Row[]).map((r) => JSON.parse(String(r.state)) as T);
   }
 }

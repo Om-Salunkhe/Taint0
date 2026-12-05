@@ -113,6 +113,24 @@ bun run test       # offline: pricing, signatures, the Claude loop, the insurer 
 bun run typecheck
 ```
 
+## Plan features
+
+Added for [docs/PLAN.md](../../docs/PLAN.md):
+
+- **Cover choice.** `POST /trades` takes an optional `coverPct` (80, 100 or 150). The seller's agent then insures at that
+  level only, or declines. `POST /trades/:id/cover` `{ coverPct }` changes it before the decision.
+- **Longer cover costs more.** Up to `durationBaseDays` (7) costs the formula's rate; longer cover is charged in
+  proportion.
+- **Premium from the sale.** If the seller's USDC doesn't also cover the highest premium, the sale is cut at the same
+  rupee rate before the buyer's bank proof. `POST /trades` returns `amountInr`, `amountUsdc` and `reduced`: show these.
+- **UPI QR code.** With `SELLER_UPI_ID` set, `GET /trades/:id` returns `upiUri` while the buyer still has to pay.
+- **Matching.** `POST /listings` `{ amountInr, pricePaisePerUsdc }` → `{ listingId, verificationUrl }` (one bank proof);
+  `GET /listings/:id`; `GET /matches?amountUsdc=&coverPct=&coverHours=` → up to three buyers with risk group and an
+  indicative fee.
+
+Not built: starting a trade from a listing with another buyer's wallet (the buyer agent has one wallet), the buyer's
+matching fee, notifications, and the [buyer lock](../../docs/BUYER_LOCK_INTERFACE.md), which waits for the contracts.
+
 ## API
 
 It listens on `API_HOST` (local by default). To listen beyond this machine, set `API_TOKEN` (24 characters or more);

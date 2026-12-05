@@ -7,6 +7,7 @@ import { apiServer } from './api.js';
 import { Bus } from './bus.js';
 import { Buyer } from './buyer.js';
 import { Chain } from './chain.js';
+import { Matcher } from './matching.js';
 import { INSURERS, loadConfig, ROLES, type InsurerKey, type Role } from './config.js';
 import { EvidenceClient } from './evidence.js';
 import { FraudCheckBuyer, fraudServer } from './fraud.js';
@@ -77,7 +78,8 @@ try {
 if (cfg.insurers.vanguard.fraudCheck === 'sell') {
   fraudServer({ cfg, store, evidence, log }).listen(cfg.fraudPort, () => log(`[vanguard] fraud check on :${cfg.fraudPort} (x402)`));
 }
-apiServer({ cfg, store, buyer, seller, insurers, recovery, pools }).listen(cfg.apiPort, cfg.apiHost, () =>
+const matcher = new Matcher({ cfg, store, evidence, pools, log });
+apiServer({ cfg, store, buyer, seller, insurers, recovery, pools, matcher }).listen(cfg.apiPort, cfg.apiHost, () =>
   log(`[api] http://${cfg.apiHost}:${cfg.apiPort}`),
 );
 

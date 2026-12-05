@@ -10,11 +10,13 @@ import { INSURERS, type Config, type InsurerKey } from './config.js';
 import { EvidenceError } from './evidence.js';
 import { hashscan } from './hedera.js';
 import type { Insurer } from './insurer.js';
+import type { Matcher } from './matching.js';
 import type { DecisionMsg, EvidenceMsg, QuoteMsg, RequestMsg } from './messages.js';
 import type { Pools } from './pools.js';
 import type { Recovery } from './recovery.js';
 import type { Seller } from './seller.js';
 import type { Store } from './store.js';
+import { upiPaymentUri } from './upi.js';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const digest = (s: string) => createHash('sha256').update(s).digest();
@@ -27,6 +29,15 @@ const StartTrade = z.object({
   amountUsdc: z.number().positive().max(1_000_000),
   coverHours: z.number().positive().max(24 * 365),
   buyerName: z.string().trim().min(1).max(120).optional(),
+  /** The seller's chosen cover level; the seller's rule decides when left out. */
+  coverPct: z.number().int().positive().optional(),
+});
+
+const NewListing = z.object({ amountInr: z.number().positive().max(10_000_000), pricePaisePerUsdc: z.number().int().positive() });
+const MatchQuery = z.object({
+  amountUsdc: z.coerce.number().positive().max(1_000_000),
+  coverPct: z.coerce.number().int().positive().default(100),
+  coverHours: z.coerce.number().positive().max(24 * 365),
 });
 
 class HttpError extends Error {
@@ -49,6 +60,7 @@ export function apiServer(d: {
   insurers: Record<InsurerKey, Insurer>;
   recovery: Recovery;
   pools: Pools;
+  matcher: Matcher;
 }) {
   const { cfg, store } = d;
   if (!cfg.apiToken && !LOCAL_HOSTS.has(cfg.apiHost)) throw new Error(`Set API_TOKEN: API_HOST ${cfg.apiHost} is reachable from outside this machine`);
@@ -87,7 +99,35 @@ export function apiServer(d: {
 
   app.post(
     '/trades',
-    wrap((req) => d.buyer.startTrade(parse(StartTrade, req.body))),
+    wrap(async (req) => {
+      const { coverPct, ...trade } = parse(StartTrade, req.body);
+      if (coverPct && !cfg.pricing.coverTiers.includes(coverPct)) throw new HttpError(400, 'BAD_REQUEST', `coverPct must be one of ${cfg.pricing.coverTiers.join(', ')}`);
+      const started = await d.buyer.startTrade(trade);
+      if (coverPct) d.seller.setCoverChoice(started.tradeId, coverPct);
+      return started;
+    }),
+  );
+
+  // The matching agent's directory. The buyer ID stays private.
+  app.post(
+    '/listings',
+    wrap((req) => d.matcher.register(parse(NewListing, req.body))),
+  );
+  app.get(
+    '/listings/:id',
+    wrap((req) => {
+      const l = d.matcher.get(id(req));
+      if (!l) throw new HttpError(404, 'NOT_FOUND');
+      const { buyerId: _private, ...shown } = l;
+      return shown;
+    }),
+  );
+  app.get(
+    '/matches',
+    wrap((req) => {
+      const q = parse(MatchQuery, req.query);
+      return d.matcher.matches({ amountUsdc: q.amountUsdc, coverPct: q.coverPct, coverSeconds: Math.round(q.coverHours * 3600) });
+    }),
   );
 
   app.get(
@@ -105,10 +145,14 @@ export function apiServer(d: {
       const buyer = d.buyer.get(tradeId);
       const seller = d.seller.get(tradeId);
       if (!buyer && !seller) throw new HttpError(404, 'NOT_FOUND');
+      // The QR code's link, while the buyer still has to pay.
+      const paying = seller && (seller.phase === 'insured' || seller.phase === 'payment_proving');
+      const upiUri = paying && cfg.sellerUpi ? upiPaymentUri({ ...cfg.sellerUpi, amountPaise: seller.request.amountPaise, tradeId }) : undefined;
       return {
         tradeId,
         buyer,
         seller,
+        upiUri,
         request: store.messages('requests', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as RequestMsg) })),
         quotes: store.messages('quotes', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as QuoteMsg) })),
         decision: store.messages('decisions', tradeId).map((m) => ({ seq: m.seq, consensusTs: m.consensusTs, ...(m.body as DecisionMsg) })),
@@ -131,6 +175,11 @@ export function apiServer(d: {
   app.post(
     '/trades/:id/hold',
     wrap((req) => d.seller.startHoldProof(id(req), parse(utr, req.body?.utr))),
+  );
+  // Changes the seller's cover choice before the decision (or before deciding again with /requote).
+  app.post(
+    '/trades/:id/cover',
+    wrap((req) => step(Promise.resolve().then(() => d.seller.setCoverChoice(id(req), parse(z.number().int().positive(), req.body?.coverPct))))),
   );
   app.post(
     '/trades/:id/seller-approve',

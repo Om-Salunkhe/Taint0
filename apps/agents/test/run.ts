@@ -7,4 +7,5 @@ await import('./model.test.js');
 await import('./agents.test.js');
 await import('./flows.test.js');
 await import('./api.test.js');
+await import('./plan.test.js');
 console.log('\nall agent tests passed');

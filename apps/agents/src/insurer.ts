@@ -219,7 +219,7 @@ export class Insurer {
         reservedMicro: pool.reservedMicro,
         stopLinePct: p.stopLinePct,
       });
-      const startBps = startingRateBps({ pd, lgd: cfg.pricing.lgd, rCap: p.rCap, utilization: pool.utilization, marginBps: p.marginBps, coverPct, excessLoss: exLoss });
+      const startBps = startingRateBps({ pd, lgd: cfg.pricing.lgd, rCap: p.rCap, utilization: pool.utilization, marginBps: p.marginBps, coverPct, excessLoss: exLoss, coverSeconds: req.coverSeconds, durationBaseDays: cfg.pricing.durationBaseDays });
       const { lo, hi } = band(startBps, p.bandPct);
       const coverInr = (amountInr * coverPct) / 100;
       const closed =

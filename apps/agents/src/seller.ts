@@ -65,11 +65,16 @@ export function selectQuotes(offers: Candidate[], maxFeeBps: number) {
 /**
  * The seller's rule for the cover level: the preferred level (100%) fully covered at the lowest weighted fee;
  * upgraded to the higher level (150%) when that costs at most `upgradeMaxExtraBps` more; the higher level when the
- * preferred one can't be filled; the fallback level (80%) only when neither can. Pure, for tests.
+ * preferred one can't be filled; the fallback level (80%) only when neither can. When the seller chose a level
+ * (`wanted`), only that level will do. Pure, for tests.
  */
-export function chooseCover(offers: Candidate[], s: FileConfig['seller']) {
+export function chooseCover(offers: Candidate[], s: FileConfig['seller'], wanted?: number) {
   const at = (coverPct: number) => ({ coverPct, ...selectQuotes(offers.filter((o) => o.coverPct === coverPct), s.maxFeeBps) });
   const full = (x: { coveredBps: number }) => x.coveredBps === 10_000;
+  if (wanted) {
+    const chosen = at(wanted);
+    return full(chosen) ? { ...chosen, why: `the seller chose ${wanted}%` } : undefined;
+  }
   const base = at(s.preferredCoverPct);
   const up = at(s.upgradeCoverPct);
   if (full(base)) {
@@ -175,6 +180,19 @@ export class Seller {
     }
   }
 
+  /** The cover level the seller picked for a trade; it must be set before the decision. */
+  setCoverChoice(tradeId: string, coverPct: number) {
+    const tiers = this.d.cfg.pricing.coverTiers;
+    if (!tiers.includes(coverPct)) throw new Error(`cover must be one of ${tiers.join(', ')}%`);
+    if (this.get(tradeId)?.decision?.outcome === 'insured') throw new Error('the trade is already insured');
+    this.d.store.saveWorkflow('choice', tradeId, { coverPct });
+    return { tradeId, coverPct };
+  }
+
+  coverChoice(tradeId: string): number | undefined {
+    return this.d.store.workflow<{ coverPct: number }>('choice', tradeId)?.coverPct;
+  }
+
   onRequest(req: RequestMsg, meta: Pick<Meta, 'consensusTs'>) {
     if (req.seller !== this.accountId || this.get(req.tradeId)) return;
     const t: SellerTrade = { tradeId: req.tradeId, phase: 'quoting', request: req, requestTs: meta.consensusTs, chain: [], notes: [] };
@@ -254,7 +272,8 @@ export class Seller {
     if (t.phase === 'declined' && !opts.late) return t;
     const { valid, rejected } = await this.validQuotes(t, opts.late);
     for (const r of rejected) this.note(t, `quote rejected: ${r}`);
-    const pick = chooseCover(valid, cfg.seller);
+    const wanted = this.coverChoice(tradeId);
+    const pick = chooseCover(valid, cfg.seller, wanted);
     const amountInr = Number(t.request.amountPaise) / 100;
 
     let outcome: 'insured' | 'declined' = 'insured';
@@ -262,7 +281,9 @@ export class Seller {
     if (!pick) {
       outcome = 'declined';
       reason = valid.length
-        ? `No cover level fully offered at or under the seller's ${(cfg.seller.maxFeeBps / 100).toFixed(2)}% fee limit`
+        ? wanted
+          ? `No full ${wanted}% cover at or under the seller's ${(cfg.seller.maxFeeBps / 100).toFixed(2)}% fee limit`
+          : `No cover level fully offered at or under the seller's ${(cfg.seller.maxFeeBps / 100).toFixed(2)}% fee limit`
         : 'No valid quote in the window';
     } else {
       const since = new Date(new Date().toISOString().slice(0, 10)).getTime();
