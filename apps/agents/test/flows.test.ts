@@ -1,0 +1,302 @@
+// The contract-facing flows, offline, against a recording stand-in for the contracts: the payment deadline and lock,
+// expiry and its retry after markPaymentStarted, the refund on a signed mismatch, claiming before the hold is posted,
+// the recovery case on a paid claim only, re-checks and repayment, and the buyer's silent-seller rule. Statements are
+// signed by the real evidence-service code.
+import assert from 'node:assert/strict';
+import type Anthropic from '@anthropic-ai/sdk';
+import type { Client } from '@hiero-ledger/sdk';
+import { Wallet } from 'ethers';
+import { attesterInfo } from '../../evidence/src/attester.js';
+import type { EvidenceProof, TradeEvidence } from '../../evidence/src/types.js';
+import { Buyer, markPaymentStartedAt, type BuyerTrade } from '../src/buyer.js';
+import type { TopicName } from '../src/config.js';
+import { holdRecheckOutcome, verifyFailedPayment, verifyWalletPass, type EvidenceClient } from '../src/evidence.js';
+import { dateToTs, type Mirror } from '../src/hedera.js';
+import { DecisionMsg, EvidenceMsg, RequestMsg } from '../src/messages.js';
+import { payoutMicro } from '../src/pricing.js';
+import { quoteDomain, signQuote } from '../src/quote.js';
+import { Recovery } from '../src/recovery.js';
+import { Seller } from '../src/seller.js';
+import {
+  evidenceStub,
+  fakeChain,
+  holdProof,
+  memoryStore,
+  requestFor,
+  ROWS,
+  signedTrade,
+  testConfig,
+  until,
+  withMismatchedPayment,
+  withPaymentAndHold,
+} from './helpers.js';
+
+const cfg = testConfig();
+const store = memoryStore();
+const trades = new Map<string, TradeEvidence>();
+const scripted: EvidenceProof[] = [];
+const stub = evidenceStub(trades, scripted);
+const evidence = stub as unknown as EvidenceClient;
+const contracts = fakeChain();
+const info = attesterInfo();
+
+// Posting lands the message in the store, as the topic poller would.
+let seq = 0;
+const published: { topic: TopicName; body: Record<string, unknown> }[] = [];
+const publish = async (topicId: string, json: string) => {
+  const topic = (Object.entries(cfg.topics).find(([, id]) => id === topicId)![0]) as TopicName;
+  const body = JSON.parse(json);
+  seq += 1;
+  published.push({ topic, body });
+  store.saveMessage({ topic, seq, tradeId: body.tradeId, payer: cfg.accounts.seller.id, consensusTs: dateToTs(new Date()), body });
+  return { sequence: seq, transactionId: `0.0.1@${seq}` };
+};
+const posted = (topic: TopicName, tradeId: string) => published.filter((p) => p.topic === topic && p.body.tradeId === tradeId).map((p) => p.body);
+
+const sentinel = new Wallet(cfg.accounts.sentinel.key);
+const buyerWallet = new Wallet(cfg.accounts.buyer.key);
+const evm: Record<string, string> = {
+  [cfg.accounts.sentinel.id]: sentinel.address.toLowerCase(),
+  [cfg.accounts.buyer.id]: buyerWallet.address.toLowerCase(),
+};
+const seller = new Seller({
+  cfg,
+  store,
+  evidence,
+  mirror: { evmAddress: async (a: string) => evm[a] } as unknown as Mirror,
+  chain: contracts.chain,
+  hedera: {} as Client,
+  log: () => {},
+  publish,
+});
+const successProof = (check: EvidenceProof['check']): EvidenceProof => {
+  const at = new Date().toISOString();
+  return { id: 'scripted', tradeId: 'x', check, status: 'success', verificationUrl: 'https://verify.invalid/p', createdAt: at, updatedAt: at, pass: true };
+};
+
+/**
+ * A salaried buyer's ₹500 trade with a wallet pass for the buyer's wallet, one signed Sentinel quote at 100% cover,
+ * and the seller's decision (which creates the policy and locks the USDC).
+ */
+async function insure(tradeId: string, account: string, coverSeconds = 3_600) {
+  const t = signedTrade(tradeId, 500, ROWS.salaried, account, buyerWallet.address);
+  trades.set(tradeId, t);
+  const req = requestFor(cfg, t, '5600000', coverSeconds);
+  const requestAt = new Date(Date.now() - 1000);
+  seller.onRequest(req, { consensusTs: dateToTs(requestAt) });
+  const offers = [{ coverPct: 100, feeBps: 40, shareBps: 10000, startRateBps: 38 }];
+  const expiresAt = Math.floor(Date.now() / 1000) + 120;
+  const signature = await signQuote(sentinel, quoteDomain(cfg.chainId), {
+    tradeId,
+    insurer: sentinel.address,
+    seller: seller.wallet,
+    tradeMicroUsdc: '5600000',
+    tradePaise: req.amountPaise,
+    expiresAt,
+    offers,
+  });
+  seq += 1;
+  store.saveMessage({
+    topic: 'quotes',
+    seq,
+    tradeId,
+    payer: cfg.accounts.sentinel.id,
+    consensusTs: dateToTs(new Date(requestAt.getTime() + 500)),
+    body: { v: 1, kind: 'quote', tradeId, insurer: cfg.accounts.sentinel.id, ens: 'sentinel.taintzero.eth', decision: 'quote', group: 'A', offers, tradeMicroUsdc: '5600000', expiresAt, reason: 'Salaried', traceHash: `0x${'ab'.repeat(32)}`, signature },
+  });
+  await seller.decide(tradeId);
+  return t;
+}
+
+// ---- Pure rules ----
+assert.equal(payoutMicro(40_000n, 50_000n, 5_600_000n, 100), 4_480_000n, '₹400 held on a ₹500 trade pays 80% of 5.6 USDC');
+assert.equal(payoutMicro(200_000n, 50_000n, 5_600_000n, 150), 8_400_000n, '₹2,000 held pays at most the 150% cover');
+assert.equal(markPaymentStartedAt(10_000, 5, 1_000), 9_700, 'five minutes before the deadline');
+assert.equal(markPaymentStartedAt(10_000, 5, 9_800), 9_800, 'already inside the lead time: now');
+assert.equal(markPaymentStartedAt(10_000, 5, 10_000), undefined, 'the deadline has passed');
+
+// ---- 1. Happy path: lock until the deadline, payment, claim before the hold is posted, recovery, repayment ----
+const t1 = await insure('tz-f1', '30123456789');
+const s1 = seller.get('tz-f1')!;
+const dec1 = DecisionMsg.parse(posted('decisions', 'tz-f1')[0]);
+assert.equal(dec1.outcome, 'insured', JSON.stringify(s1.notes));
+assert.equal(dec1.payBy! - dec1.at, cfg.escrow.paymentWindowMinutes * 60);
+const created = contracts.called('createPolicy')[0].args as [string, number, number, unknown[], { statement: { buyerWallet: string } }];
+assert.deepEqual(created.slice(0, 3), ['tz-f1', 100, 3_600], 'cover length in seconds, not an end time');
+assert.equal(created[4].statement.buyerWallet.toLowerCase(), buyerWallet.address.toLowerCase(), 'the wallet pass');
+const locked = contracts.called('lock')[0].args as [string, string, bigint, number];
+assert.equal(locked[1].toLowerCase(), buyerWallet.address.toLowerCase(), "lock pays the pass's wallet");
+assert.deepEqual([locked[0], locked[2], locked[3]], ['tz-f1', 5_600_000n, dec1.payBy], 'the policy amount, until the decision deadline');
+assert.equal(s1.locked, true);
+assert.ok(contracts.calls.findIndex((c) => c.fn === 'createPolicy') < contracts.calls.findIndex((c) => c.fn === 'lock'), 'policy first, then lock');
+
+const utr = '412345678901';
+trades.set('tz-f1', withPaymentAndHold(t1, utr, '30123456789', 400));
+scripted.push(successProof('upi_received_sbi'));
+await seller.startPaymentProof('tz-f1', utr);
+await until(() => seller.get('tz-f1')?.phase === 'paid', 'payment matched');
+assert.equal(contracts.called('release').length, 1);
+assert.equal(EvidenceMsg.parse(posted('evidence', 'tz-f1')[0]).evidence, 'payment');
+await seller.expire('tz-f1');
+assert.equal(contracts.called('expire').length, 0, 'a paid trade never expires');
+
+// The hold: the claim runs first; only the paid claim's hold is posted, with its transaction. The claim window is the
+// policy's on-chain cover period, which started at release.
+const nowS = Math.floor(Date.now() / 1000);
+contracts.policies.set('tz-f1', { status: 'Active', startedAt: nowS - 2 * 86_400, endsAt: nowS + 3_600 });
+scripted.push(holdProof('tz-f1', 500, utr, 'Active', 400));
+await seller.startHoldProof('tz-f1', utr);
+await until(() => posted('evidence', 'tz-f1').some((m) => m.evidence === 'hold'), 'hold posted');
+const claimed = seller.get('tz-f1')!;
+assert.equal(claimed.phase, 'claimed');
+assert.equal(claimed.claim!.paidMicro, '4480000', 'the smaller of ₹400 held and the 100% cover');
+const holdMsg = EvidenceMsg.parse(posted('evidence', 'tz-f1').find((m) => m.evidence === 'hold'));
+assert.equal(holdMsg.claimTx, claimed.claim!.tx, 'the hold carries the paid claim');
+assert.ok(contracts.calls.findIndex((c) => c.fn === 'claim') >= 0);
+
+// Recovery: no case until the claim checks out on-chain.
+const letters: unknown[] = [];
+const recovery = new Recovery({
+  cfg,
+  store,
+  evidence,
+  chain: contracts.chain,
+  hedera: {} as Client,
+  anthropic: {
+    beta: {
+      messages: {
+        create: async (params: unknown) => {
+          letters.push(params);
+          return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Dear Branch Manager, ...' }] };
+        },
+      },
+    },
+  } as unknown as Anthropic,
+  log: () => {},
+  publish,
+  onHoldLifted: (id) => seller.repay(id),
+});
+await recovery.onEvidence(holdMsg);
+assert.equal(recovery.get('tz-f1'), undefined, 'claim not confirmed on-chain: no case');
+contracts.paidClaims.add(`${holdMsg.claimTx}:tz-f1`);
+await recovery.onEvidence(holdMsg);
+const case1 = recovery.get('tz-f1')!;
+assert.equal(case1.phase, 'letter_ready');
+assert.equal(case1.claimTx, holdMsg.claimTx);
+assert.equal(letters.length, 1);
+assert.ok(posted('evidence', 'tz-f1').some((m) => m.evidence === 'recovery'), 'the evidence pack hash is posted');
+
+// Reminders ask for a re-check once per date.
+recovery.sweep('2999-01-01');
+recovery.sweep('2999-01-01');
+assert.equal(recovery.get('tz-f1')!.remindersSent!.length, cfg.recovery.reminderDays.length);
+assert.equal(recovery.get('tz-f1')!.notes.filter((n) => /re-check due/.test(n)).length, 1);
+
+// A re-check that still shows the hold changes nothing; one that shows it lifted gets the pools repaid.
+scripted.push(holdProof('tz-f1', 500, utr, 'Active', 400));
+await recovery.recheck('tz-f1');
+await until(() => recovery.get('tz-f1')!.rechecks!.at(-1)?.outcome === 'held', 'hold still active');
+assert.equal(contracts.called('repay').length, 0);
+scripted.push(holdProof('tz-f1', 500, utr, 'Lifted', 400));
+await recovery.recheck('tz-f1');
+await until(() => recovery.get('tz-f1')!.phase === 'repaid', 'repaid');
+assert.deepEqual(contracts.called('repay')[0].args, [4_480_000n], 'repays exactly what the claim paid');
+assert.equal(seller.get('tz-f1')!.phase, 'repaid');
+assert.deepEqual(stub.started.at(-1)?.body, { check: 'hold_demo', amountInr: 500, utr }, "the re-check reads the seller's hold again");
+
+// ---- 2. Expiry: refused once while the buyer's extension runs, then done ----
+await insure('tz-f2', '30123456782');
+contracts.failNext.set('expire', 'Escrow: deadline extended');
+await seller.expire('tz-f2');
+assert.equal(seller.get('tz-f2')!.phase, 'insured');
+assert.equal(seller.get('tz-f2')!.expireRetried, true);
+await seller.expire('tz-f2');
+assert.equal(seller.get('tz-f2')!.phase, 'expired');
+assert.deepEqual(contracts.called('expire').map((c) => c.args), [['seller', 'tz-f2'], ['seller', 'tz-f2']]);
+
+// A payment match already on the topic (posted by the buyer's agent) means no expiry.
+await insure('tz-f4', '30123456784');
+seq += 1;
+store.saveMessage({ topic: 'evidence', seq, tradeId: 'tz-f4', payer: cfg.accounts.buyer.id, consensusTs: dateToTs(new Date()), body: { v: 1, kind: 'evidence', tradeId: 'tz-f4', evidence: 'payment', attestationHash: `0x${'ef'.repeat(32)}`, at: 0 } });
+await seller.expire('tz-f4');
+assert.equal(contracts.called('expire').length, 2, 'no third expire');
+
+// ---- 3. A signed mismatch refunds the seller ----
+const t3 = await insure('tz-f3', '30123456783');
+const mismatched = withMismatchedPayment(t3, '412345678903', '30123456783');
+assert.equal(mismatched.payment!.pass, false);
+assert.equal(verifyFailedPayment(info, 'tz-f3', mismatched.payment!.attestation).ok, true);
+assert.equal(verifyFailedPayment(info, 'tz-f1', trades.get('tz-f1')!.payment!.attestation).ok, false, 'a passed match is no refund');
+trades.set('tz-f3', mismatched);
+scripted.push(successProof('upi_received_sbi'));
+await seller.startPaymentProof('tz-f3', '412345678903');
+await until(() => seller.get('tz-f3')?.phase === 'refunded', 'refunded');
+const refund = contracts.called('refundOnMismatch')[0].args as [string, string, { statement: { pass: boolean } }];
+assert.deepEqual([refund[0], refund[1], refund[2].statement.pass], ['seller', 'tz-f3', false]);
+assert.equal(contracts.called('release').length, 1, 'no release on a mismatch');
+
+// ---- v2 rules: the cover length, a lock that fails, the wallet pass ----
+const createdBefore = contracts.called('createPolicy').length;
+await insure('tz-f6', '30123456786', 900);
+assert.equal(contracts.called('createPolicy').length, createdBefore, 'a 15-minute cover is under the 1-hour minimum');
+assert.ok(seller.get('tz-f6')!.notes.some((n) => /outside what PolicyManager accepts/.test(n)));
+
+contracts.failNext.set('lock', 'Escrow: LockMismatch');
+contracts.policies.set('tz-f5', { status: 'Created', lockDeadline: nowS + 1_800 });
+await insure('tz-f5', '30123456785');
+assert.equal(seller.get('tz-f5')!.policyCreated, true);
+assert.equal(seller.get('tz-f5')!.locked, undefined);
+await seller.cancel('tz-f5');
+assert.deepEqual(contracts.called('cancel').map((c) => c.args), [['seller', 'tz-f5']], 'an unlocked policy is cancelled for its fees');
+assert.equal(seller.get('tz-f5')!.phase, 'cancelled');
+
+const tw = trades.get('tz-f1')!;
+assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, buyerWallet.address).ok, true);
+assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, tw.pass!.walletPass, sentinel.address).ok, false, 'bound to the wallet');
+assert.equal(verifyWalletPass(info, 'tz-f9', tw.pass!.attestation, tw.pass!.walletPass).ok, false, 'bound to the trade');
+assert.equal(verifyWalletPass(info, 'tz-f1', tw.pass!.attestation, undefined).ok, false);
+
+// ---- Hold re-checks: what counts as lifted ----
+assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Lifted')), 'lifted');
+assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Active')), 'held');
+assert.equal(holdRecheckOutcome(info, 'tz-f9', holdProof('tz-f1', 500, utr, 'Lifted')), 'unclear', 'another trade');
+assert.equal(holdRecheckOutcome(info, 'tz-f1', { ...holdProof('tz-f1', 500, utr, 'Lifted'), status: 'error' }), 'unclear');
+assert.equal(holdRecheckOutcome(info, 'tz-f1', holdProof('tz-f1', 500, utr, 'Lifted', 500, '412345678999')), 'unclear', "a lifted hold on another UTR isn't this one");
+
+// ---- The buyer: binds the pass to its wallet; posts the pass's hash; marks payment started only while the seller is silent ----
+const buyer = new Buyer({ cfg, store, evidence, chain: contracts.chain, hedera: {} as Client, log: () => {}, publish });
+scripted.push({ ...successProof('pass_sbi'), pass: false });
+await buyer.startTrade({ amountInr: 500, amountUsdc: 5.6, coverHours: 1 });
+assert.equal(String(stub.started.at(-1)!.body.buyerWallet).toLowerCase(), buyerWallet.address.toLowerCase(), 'pass_sbi is bound to the buyer wallet');
+const tb = signedTrade('tz-b1', 500, ROWS.salaried, '30123456791');
+trades.set('tz-b1', tb);
+scripted.push({ ...successProof('pass_sbi') });
+const passProof = await stub.startProof('tz-b1', { check: 'pass_sbi', amountInr: 500 });
+const bt: BuyerTrade = {
+  tradeId: 'tz-b1',
+  phase: 'proving',
+  amountInr: 500,
+  amountMicroUsdc: '5600000',
+  coverSeconds: 900,
+  seller: cfg.accounts.seller.id,
+  passProof: { id: passProof.id, url: passProof.verificationUrl, status: 'pending' },
+  notes: [],
+};
+store.saveWorkflow('buyer', 'tz-b1', bt);
+await buyer.finishPass('tz-b1');
+const reqB = RequestMsg.parse(posted('requests', 'tz-b1')[0]);
+const passB = EvidenceMsg.parse(posted('evidence', 'tz-b1')[0]);
+assert.equal(passB.evidence, 'pass');
+assert.equal(passB.attestationHash, reqB.passHash, 'the pass record is the hash the request carries');
+
+store.saveWorkflow('buyer', 'tz-b1', { ...buyer.get('tz-b1')!, phase: 'payment_proving' });
+await buyer.markIfSellerSilent('tz-b1');
+await buyer.markIfSellerSilent('tz-b1');
+assert.deepEqual(contracts.called('markPaymentStarted').map((c) => c.args), [['tz-b1']], 'once');
+store.saveWorkflow('buyer', 'tz-b2', { ...bt, tradeId: 'tz-b2', phase: 'payment_proving' });
+seq += 1;
+store.saveMessage({ topic: 'evidence', seq, tradeId: 'tz-b2', payer: cfg.accounts.seller.id, consensusTs: dateToTs(new Date()), body: { v: 1, kind: 'evidence', tradeId: 'tz-b2', evidence: 'payment', attestationHash: `0x${'ef'.repeat(32)}`, at: 0 } });
+await buyer.markIfSellerSilent('tz-b2');
+assert.equal(contracts.called('markPaymentStarted').length, 1, 'the seller answered: no extension');
+
+console.log('flows: all checks passed');

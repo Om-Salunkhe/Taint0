@@ -1,0 +1,102 @@
+{
+  "pricing": {
+    "lgd": 0.5,
+    "priorWeight": 20,
+    "groups": {
+      "A": { "label": "Salaried", "pdStart": 0.004 },
+      "B": { "label": "Settled", "pdStart": 0.015 },
+      "C": { "label": "Thin", "pdStart": 0.04 },
+      "D": { "label": "Rented-mule pattern", "pdStart": 0.25 }
+    },
+    "coverTiers": [80, 100, 150],
+    "excessHoldChance": 0.6,
+    "excessUnrecoveredShare": 0.25,
+    "settledMinMultiple": 2,
+    "muleBurstSharePct": 50,
+    "muleQuietDays": 10,
+    "ageVerifiedPdFactor": 0.5,
+    "feeFloorBps": 10,
+    "feeCapBps": 1000
+  },
+  "quoteWindowSeconds": 30,
+  "submitMarginSeconds": 8,
+  "mirrorLagSeconds": 10,
+  "quoteValiditySeconds": 120,
+  "maxToolRounds": 4,
+  "insurers": {
+    "sentinel": {
+      "ens": "sentinel.taintzero.eth",
+      "name": "Sentinel",
+      "style": "careful",
+      "pdMultiplier": 1.0,
+      "rCap": 0.02,
+      "marginBps": 10,
+      "bandPct": 10,
+      "groups": ["A"],
+      "tiersByGroup": { "A": [80, 100, 150] },
+      "stopLinePct": 60,
+      "perTradeLimitInr": 200000,
+      "approvalAboveInr": 2000,
+      "pauseAfterPayoutMinutes": 60,
+      "fraudCheck": "none"
+    },
+    "vanguard": {
+      "ens": "vanguard.taintzero.eth",
+      "name": "Vanguard",
+      "style": "balanced",
+      "pdMultiplier": 1.0,
+      "rCap": 0.01,
+      "marginBps": 20,
+      "bandPct": 20,
+      "groups": ["A", "B", "C"],
+      "tiersByGroup": { "A": [80, 100, 150], "B": [80, 100, 150], "C": [80, 100] },
+      "stopLinePct": 75,
+      "perTradeLimitInr": 250000,
+      "approvalAboveInr": 2000,
+      "pauseAfterPayoutMinutes": 0,
+      "fraudCheck": "sell",
+      "fraudCheckPriceUsd": "$0.01"
+    },
+    "alpha": {
+      "ens": "alpha.taintzero.eth",
+      "name": "Alpha",
+      "style": "bold",
+      "pdMultiplier": 0.8,
+      "rCap": 0.005,
+      "marginBps": 5,
+      "bandPct": 30,
+      "groups": ["A", "B", "C", "D"],
+      "tiersByGroup": { "A": [80, 100, 150], "B": [80, 100, 150], "C": [80, 100], "D": [80] },
+      "stopLinePct": 85,
+      "perTradeLimitInr": 300000,
+      "approvalAboveInr": 2000,
+      "pauseAfterPayoutMinutes": 0,
+      "fraudCheck": "buy",
+      "fraudCheckDailyCapUsd": 0.5
+    }
+  },
+  "seller": {
+    "maxFeeBps": 300,
+    "dailyLimitInr": 50000,
+    "approvalAboveInr": 2000,
+    "preferredCoverPct": 100,
+    "upgradeCoverPct": 150,
+    "upgradeMaxExtraBps": 10,
+    "fallbackCoverPct": 80
+  },
+  "gasLimits": {
+    "approve": 1000000,
+    "createPolicy": 3000000,
+    "escrow": 2000000,
+    "policy": 2000000
+  },
+  "escrow": {
+    "paymentWindowMinutes": 30,
+    "markPaymentStartedLeadMinutes": 5,
+    "markPaymentStartedExtensionMinutes": 15
+  },
+  "recovery": {
+    "replyWindowDays": 20,
+    "reminderDays": [5, 10, 15]
+  }
+}
