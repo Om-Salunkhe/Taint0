@@ -86,7 +86,7 @@ export function AppNavbar() {
                 aria-label="Primary"
                 className="hidden items-center md:flex"
               >
-                <div className="border-tint/[0.06] bg-tint/[0.03] flex items-center gap-0.5 rounded-xl border p-1">
+                <div className="border-tint/[0.06] bg-tab-track flex items-center gap-0.5 rounded-xl border p-1">
                   {navLinks.map((link) => {
                     const isActive = isNavLinkActive(
                       pathname,
@@ -101,7 +101,7 @@ export function AppNavbar() {
                         aria-current={isActive ? "page" : undefined}
                         className={`relative rounded-lg px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${FOCUS_RING} ${
                           isActive
-                            ? "text-foreground"
+                            ? "text-tab-active-fg"
                             : "text-muted hover:text-foreground"
                         }`}
                       >
@@ -117,7 +117,7 @@ export function AppNavbar() {
                                     damping: 28,
                                   }
                             }
-                            className="bg-tint/[0.08] ring-tint/[0.06] absolute inset-0 rounded-lg shadow-sm ring-1"
+                            className="bg-tab-active ring-tab-active-ring absolute inset-0 rounded-lg shadow-sm ring-1"
                           />
                         )}
                         <span className="relative z-10">{link.label}</span>

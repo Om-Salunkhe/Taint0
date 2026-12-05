@@ -10,9 +10,19 @@ import type {
   CoverPricing,
   CoverWindowOption,
   PremiumSource,
+  TradeBuilderConfig,
+  TradeTokenSymbol,
   UnderwriterChoice,
   UnderwriterTier,
 } from "@taintzero/types";
+
+/** The agent's ₹ rate for a token, as served in the trade config. */
+export function tokenRate(
+  tokens: TradeBuilderConfig["tokens"],
+  symbol: TradeTokenSymbol,
+): number {
+  return tokens.find((t) => t.id === symbol)?.rateInr ?? 0;
+}
 
 export function underwriterTier(
   pricing: CoverPricing,
@@ -34,6 +44,7 @@ export interface SellQuote {
 
 export function quoteSell(
   pricing: CoverPricing,
+  rate: number,
   input: {
     cryptoAmount: number;
     coverWindow: CoverWindowOption;
@@ -41,7 +52,6 @@ export function quoteSell(
     premiumSource: PremiumSource;
   },
 ): SellQuote {
-  const rate = pricing.agentRateInr;
   const amount = Math.max(0, input.cryptoAmount || 0);
   const premiumPct = pricing.coverWindowPremiumPct[input.coverWindow] ?? 0;
   const premiumCrypto = round2((amount * premiumPct) / 100);
@@ -67,8 +77,7 @@ export function quoteSell(
   };
 }
 
-export function fiatToCrypto(pricing: CoverPricing, inr: number): number {
-  const rate = pricing.agentRateInr;
+export function fiatToCrypto(rate: number, inr: number): number {
   return rate > 0 ? round2((inr || 0) / rate) : 0;
 }
 

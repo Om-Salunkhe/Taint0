@@ -39,6 +39,12 @@
   --color-accent: #6f8fe0;
   --color-brand-wash: rgba(52, 199, 176, 0.09);
   --color-brand-wash-border: rgba(52, 199, 176, 0.3);
+
+  /* Segmented tabs and nav pills: the active tab must stand out from the track */
+  --color-tab-track: rgba(242, 240, 236, 0.05);
+  --color-tab-active: rgba(52, 199, 176, 0.18);
+  --color-tab-active-ring: rgba(52, 199, 176, 0.55);
+  --color-tab-active-fg: #ffffff;
   --color-accent-wash: rgba(111, 143, 224, 0.1);
 
   /* Status */
@@ -160,6 +166,11 @@
   --color-accent: #3f524f; /* teal */
   --color-brand-wash: rgba(132, 99, 73, 0.09);
   --color-brand-wash-border: rgba(132, 99, 73, 0.35);
+
+  --color-tab-track: rgba(30, 30, 30, 0.06);
+  --color-tab-active: #ffffff;
+  --color-tab-active-ring: rgba(132, 99, 73, 0.45);
+  --color-tab-active-fg: #1e1e1e;
   --color-accent-wash: rgba(63, 82, 79, 0.09);
 
   --color-success: #3f6b52;

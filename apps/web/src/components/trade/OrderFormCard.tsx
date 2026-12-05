@@ -63,7 +63,7 @@ export function OrderFormCard({
         </div>
 
         <Field label="I want to">
-          <div className="bg-tint/[0.05] grid grid-cols-2 gap-1 rounded-xl p-1">
+          <div className="bg-tab-track grid grid-cols-2 gap-1 rounded-xl p-1">
             {(
               [
                 { key: "sell", Icon: ArrowUpRight, label: "Sell" },
@@ -76,7 +76,7 @@ export function OrderFormCard({
                 onClick={() => onSideChange(key)}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors sm:gap-2 sm:py-2.5 sm:text-sm ${
                   order.side === key
-                    ? "bg-surface-elevated text-foreground shadow-sm"
+                    ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
                     : "text-muted hover:text-foreground"
                 }`}
               >

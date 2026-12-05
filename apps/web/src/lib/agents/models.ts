@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { UnderwriterChoice } from "@taintzero/types";
 import {
   ParticleClustersBlock,
   StackedSlabsBlock,
@@ -50,4 +51,19 @@ export function getAgent3DModel(ens: string, index: number): AgentModelConfig {
     Component: UNDERWRITER_COMPONENTS[key],
     color: UNDERWRITER_COLORS[key],
   };
+}
+
+/** Which 3D shape stands for each insurer agent on the order form. */
+const INSURER_MODEL_KEYS: Record<UnderwriterChoice, UnderwriterAgentKey> = {
+  sentinel: "treasury",
+  vanguard: "actuary",
+  alpha: "recovery",
+};
+
+export function getInsurerModel(id: UnderwriterChoice): {
+  agentKey: UnderwriterAgentKey;
+  color: string;
+} {
+  const agentKey = INSURER_MODEL_KEYS[id];
+  return { agentKey, color: UNDERWRITER_COLORS[agentKey] };
 }

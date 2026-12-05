@@ -1,7 +1,10 @@
 export type TradeSide = "sell" | "buy";
 export type CoverWindowOption = "10m" | "30d" | "90d";
 export type TradeOutcome = "approved" | "blocked" | "pending_review";
-export type UnderwriterChoice = "auto" | "sentinel" | "vanguard" | "alpha";
+/** The three insurer agents a seller can pick on the order form. */
+export type UnderwriterChoice = "sentinel" | "vanguard" | "alpha";
+/** Tokens an order can be placed in today. */
+export type TradeTokenSymbol = "USDT" | "USDC";
 /** `deduct`: premium comes out of the crypto sold. `separate`: paid from spare wallet balance. */
 export type PremiumSource = "deduct" | "separate";
 
@@ -50,7 +53,7 @@ export interface TradeRecord {
   buyerEns: string;
   amountInr: number;
   amountUsdt: number;
-  tokenSymbol: "USDT" | "USDC";
+  tokenSymbol: TradeTokenSymbol;
   rate: number;
   coverWindow: CoverWindowOption;
   passportCode?: string;
@@ -157,8 +160,6 @@ export interface UnderwriterTier {
 
 /** Indicative pricing the order form shows before the insurers quote. */
 export interface CoverPricing {
-  /** Agent-priced rate, ₹ per token. */
-  agentRateInr: number;
   /** Premium as % of the sold crypto, per cover window. */
   coverWindowPremiumPct: Record<CoverWindowOption, number>;
   underwriterTiers: UnderwriterTier[];
@@ -184,12 +185,21 @@ export interface TradeBuilderConfig {
     statusLabel: string;
   };
   tokens: {
-    id: "USDT" | "USDC";
+    id: TradeTokenSymbol;
     title: string;
     subtitle: string;
     badge: string;
     badgeTone: "success" | "warning" | "danger" | "neutral";
     iconText: string;
+    /** Agent-priced rate, ₹ per token. */
+    rateInr: number;
+  }[];
+  /** Tokens shown on the form but not tradable yet (rendered disabled). */
+  upcomingTokens: {
+    id: string;
+    /** Indicative market rate, ₹ per token. */
+    rateInr: number;
+    note: string;
   }[];
   /** Fiat the buyer can pay in; disabled ones are shown as coming soon. */
   fiatCurrencies: { value: string; disabled?: boolean; note?: string }[];
@@ -203,11 +213,6 @@ export interface TradeBuilderConfig {
   /** Values the order form opens with. */
   orderDefaults: {
     side: TradeSide;
-    buy: { fiatAmount: number };
-    sell: SellOrderDefaults;
-  };
-  /** Values the "Load demo" button fills in. */
-  demoPreset: {
     buy: { fiatAmount: number };
     sell: SellOrderDefaults;
   };
