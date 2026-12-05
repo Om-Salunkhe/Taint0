@@ -18,7 +18,7 @@ function sellOrderSchema(limits: OrderLimits["sell"]) {
         `Maximum sale is ${limits.maxCrypto.toLocaleString("en-IN")}`,
       ),
     coverWindow: z.enum(["10m", "30d", "90d"]),
-    underwriter: z.enum(["auto", "sentinel", "vanguard", "alpha"]),
+    underwriter: z.enum(["sentinel", "vanguard", "alpha"]),
     premiumSource: z.enum(["deduct", "separate"]),
     upiId: z
       .string()

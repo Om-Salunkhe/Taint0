@@ -2,11 +2,14 @@
 
 import React from "react";
 import { useFormContext } from "react-hook-form";
+import type { TradeTokenSymbol } from "@taintzero/types";
 import type { BuyOrderFormValues } from "@/lib/schemas/trade";
 import {
   AgentRateBadge,
   ChipMenu,
   Field,
+  tokenChipOptions,
+  type ChipOption,
   FieldError,
   Highlight,
   formatCrypto,
@@ -16,7 +19,7 @@ import {
 import { useTradeConfig } from "./TradeConfigContext";
 
 export interface BuyOrderFieldsProps {
-  order: { token: "USDT" | "USDC"; rate: number; cryptoAmount: number };
+  order: { token: TradeTokenSymbol; rate: number; cryptoAmount: number };
   highlight: JumpTarget | null;
 }
 
@@ -26,8 +29,14 @@ export function BuyOrderFields({ order, highlight }: BuyOrderFieldsProps) {
     setValue,
     formState: { errors },
   } = useFormContext<BuyOrderFormValues>();
-  const { fiatCurrencies, tokens, limits } = useTradeConfig();
-  const tokenOptions = tokens.map((t) => ({ value: t.id }));
+  const config = useTradeConfig();
+  const { fiatCurrencies, limits } = config;
+  const tokenOptions = tokenChipOptions(config);
+  const fiatOptions: ChipOption<string>[] = fiatCurrencies.map((c) =>
+    c.disabled
+      ? { value: c.value, disabled: true, note: c.note }
+      : { value: c.value, note: c.note },
+  );
   const fiat = fiatCurrencies.find((c) => !c.disabled)?.value ?? "INR";
 
   return (
@@ -53,7 +62,9 @@ export function BuyOrderFields({ order, highlight }: BuyOrderFieldsProps) {
             />
             <ChipMenu
               value={fiat}
-              options={fiatCurrencies}
+              options={fiatOptions}
+              title="Choose currency"
+              description="INR is live. More currencies are coming."
               onChange={() => {}}
             />
           </div>
@@ -77,6 +88,8 @@ export function BuyOrderFields({ order, highlight }: BuyOrderFieldsProps) {
           <ChipMenu
             value={order.token}
             options={tokenOptions}
+            title="Choose crypto"
+            description="Agent rate in ₹ per token. USDT and USDC are live."
             onChange={(t) =>
               setValue("tokenSymbol", t, {
                 shouldValidate: true,

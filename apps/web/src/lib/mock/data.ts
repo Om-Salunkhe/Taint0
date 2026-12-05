@@ -36,6 +36,7 @@ export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
       badge: "Associated",
       badgeTone: "success",
       iconText: "₮",
+      rateInr: 90,
     },
     {
       id: "USDC",
@@ -44,7 +45,15 @@ export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
       badge: "Associated",
       badgeTone: "success",
       iconText: "$",
+      rateInr: 89.85,
     },
+  ],
+  upcomingTokens: [
+    { id: "HBAR", rateInr: 21.4, note: "Soon" },
+    { id: "ETH", rateInr: 312450, note: "Soon" },
+    { id: "BTC", rateInr: 8125000, note: "Soon" },
+    { id: "SOL", rateInr: 15820, note: "Soon" },
+    { id: "DAI", rateInr: 89.7, note: "Soon" },
   ],
   fiatCurrencies: [
     { value: "INR" },
@@ -59,18 +68,11 @@ export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
   // Indicative only: the insurers quote the real trade once a buyer's bank
   // proof is in (apps/agents/src/pricing.ts).
   pricing: {
-    agentRateInr: 90,
     // Longer cover costs more: the pool carries the risk for longer.
     coverWindowPremiumPct: { "10m": 0.25, "30d": 0.85, "90d": 1.45 },
     // Mirrors apps/agents/config/agents.json and the 10 / 20 / 30% buyer lock
     // proposal in docs/PLAN.md §5.
     underwriterTiers: [
-      {
-        id: "auto",
-        name: "Auto",
-        summary: "Agent picks the best quote for the matched buyer",
-        buyerLockPct: { min: 10, max: 30 },
-      },
       {
         id: "sentinel",
         name: "Sentinel",
@@ -101,17 +103,7 @@ export const TRADE_BUILDER_CONFIG: TradeBuilderConfig = {
     sell: {
       cryptoAmount: 100,
       coverWindow: "90d",
-      underwriter: "auto",
-      premiumSource: "deduct",
-      upiId: "rajesh@okhdfcbank",
-    },
-  },
-  demoPreset: {
-    buy: { fiatAmount: 45000 },
-    sell: {
-      cryptoAmount: 100,
-      coverWindow: "90d",
-      underwriter: "auto",
+      underwriter: "sentinel",
       premiumSource: "deduct",
       upiId: "rajesh@okhdfcbank",
     },

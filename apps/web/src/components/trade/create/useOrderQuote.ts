@@ -4,16 +4,22 @@ import { useWatch, type DeepPartial } from "react-hook-form";
 import type {
   CoverWindowOption,
   PremiumSource,
+  TradeTokenSymbol,
   UnderwriterChoice,
 } from "@taintzero/types";
 import type {
   SellOrderFormValues,
   TradeOrderFormValues,
 } from "@/lib/schemas/trade";
-import { fiatToCrypto, quoteSell, type SellQuote } from "@/lib/pricing/cover";
+import {
+  fiatToCrypto,
+  quoteSell,
+  tokenRate,
+  type SellQuote,
+} from "@/lib/pricing/cover";
 import { useTradeConfig } from "./TradeConfigContext";
 
-type Token = "USDT" | "USDC";
+type Token = TradeTokenSymbol;
 
 export type OrderQuote =
   | {
@@ -38,9 +44,9 @@ export type OrderQuote =
 /** Live, fully-defaulted view of the order form plus its derived pricing. */
 export function useOrderQuote(): OrderQuote {
   const values = useWatch<TradeOrderFormValues>();
-  const { pricing, orderDefaults } = useTradeConfig();
-  const token = values.tokenSymbol ?? "USDT";
-  const rate = pricing.agentRateInr;
+  const { pricing, orderDefaults, tokens } = useTradeConfig();
+  const token = values.tokenSymbol ?? tokens[0]?.id ?? "USDT";
+  const rate = tokenRate(tokens, token);
 
   if (values.side === "buy") {
     const fiatAmount = Number(values.fiatAmount) || 0;
@@ -49,7 +55,7 @@ export function useOrderQuote(): OrderQuote {
       token,
       rate,
       fiatAmount,
-      cryptoAmount: fiatToCrypto(pricing, fiatAmount),
+      cryptoAmount: fiatToCrypto(rate, fiatAmount),
     };
   }
 
@@ -69,7 +75,7 @@ export function useOrderQuote(): OrderQuote {
     underwriter,
     premiumSource,
     upiId: sell.upiId?.trim() ?? "",
-    quote: quoteSell(pricing, {
+    quote: quoteSell(pricing, rate, {
       cryptoAmount,
       coverWindow,
       underwriter,

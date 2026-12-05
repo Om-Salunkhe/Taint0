@@ -102,10 +102,10 @@ The backend wins each of these. Change the UI (and `packages/types`) to match wh
 | UI concept | Backend reality |
 | --- | --- |
 | Cover windows `10m` / `30d` / `90d` | Agents take `coverHours`; contracts allow 1 hour to 90 days (`minCoverDuration`/`maxCoverDuration`). `10m` is below the on-chain minimum. Price grows past `durationBaseDays` (7) |
-| Seller picks an underwriter (`auto`/`sentinel`/`vanguard`/`alpha`) | Insurers compete on every trade; the seller picks a **cover level** (80/100/150%, `coverPct`) and the seller agent takes the cheapest valid offers, possibly split across insurers |
+| Seller picks an underwriter (`sentinel`/`vanguard`/`alpha`) | Insurers compete on every trade; the seller picks a **cover level** (80/100/150%, `coverPct`) and the seller agent takes the cheapest valid offers, possibly split across insurers |
 | `premiumSource` deduct vs separate | Not in the agents API or contracts yet. Fees are paid in USDC to PolicyManager at `createPolicy` |
 | `buyerLockPct` per underwriter | Proposal only (`docs/BUYER_LOCK_INTERFACE.md`); not deployed |
-| Indicative `agentRateInr` and `coverWindowPremiumPct` | Real fees come from signed quotes (bps of the trade). Show indicative numbers clearly labelled, and the signed quote once it exists |
+| Indicative per-token `rateInr` (`tokens[]`, `upcomingTokens[]`) and `coverWindowPremiumPct` | Real fees come from signed quotes (bps of the trade). Show indicative numbers clearly labelled, and the signed quote once it exists |
 | `UnderwriterAgentKey` `treasury`/`actuary`/`recovery` (`lib/agents/models.ts`), `/api/firm` | The earlier one-firm design. Real agents are `sentinel`, `vanguard`, `alpha` + buyer, seller, recovery |
 | `TradeStatus` strings | Derive from the agents' buyer/seller `phase` in an adapter; don't invent states the agents don't have |
 | Pool APY and LP positions | No staking contract yet; don't show a promised return (PLAN §7: "Don't promise a return") |

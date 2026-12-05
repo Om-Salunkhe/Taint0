@@ -1,9 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { useFormContext } from "react-hook-form";
-import { Lock } from "lucide-react";
-import type { CoverWindowOption, PremiumSource } from "@taintzero/types";
+import type {
+  CoverWindowOption,
+  PremiumSource,
+  TradeTokenSymbol,
+} from "@taintzero/types";
+import { useUpiStore } from "@/lib/stores/upi";
+import { UnderwriterPicker } from "./UnderwriterPicker";
 import type { SellOrderFormValues } from "@/lib/schemas/trade";
 import type { SellQuote } from "@/lib/pricing/cover";
 import { useTradeConfig } from "./TradeConfigContext";
@@ -17,6 +22,7 @@ import {
   formatCrypto,
   formatInr,
   inputBase,
+  tokenChipOptions,
   type JumpTarget,
 } from "./formParts";
 
@@ -24,11 +30,12 @@ const CHANGE = { shouldValidate: true, shouldDirty: true } as const;
 
 export interface SellOrderFieldsProps {
   order: {
-    token: "USDT" | "USDC";
+    token: TradeTokenSymbol;
     rate: number;
     coverWindow: CoverWindowOption;
     underwriter: SellOrderFormValues["underwriter"];
     premiumSource: PremiumSource;
+    upiId: string;
     quote: SellQuote;
   };
   highlight: JumpTarget | null;
@@ -38,12 +45,20 @@ export function SellOrderFields({ order, highlight }: SellOrderFieldsProps) {
   const {
     register,
     setValue,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useFormContext<SellOrderFormValues>();
   const { token, quote } = order;
-  const { coverWindows, pricing, limits, tokens, orderDefaults } =
-    useTradeConfig();
-  const tokenOptions = tokens.map((t) => ({ value: t.id }));
+  const config = useTradeConfig();
+  const { coverWindows, pricing, limits, orderDefaults } = config;
+  const tokenOptions = tokenChipOptions(config);
+
+  // Remember the seller's UPI ID on this device once they've typed a valid one.
+  const setSavedUpi = useUpiStore((s) => s.setUpiId);
+  const upiDirty = Boolean(dirtyFields.upiId);
+  const upiInvalid = Boolean(errors.upiId);
+  useEffect(() => {
+    if (upiDirty && !upiInvalid && order.upiId) setSavedUpi(order.upiId);
+  }, [order.upiId, upiDirty, upiInvalid, setSavedUpi]);
 
   return (
     <>
@@ -67,6 +82,8 @@ export function SellOrderFields({ order, highlight }: SellOrderFieldsProps) {
             <ChipMenu
               value={token}
               options={tokenOptions}
+              title="Choose crypto"
+              description="Agent rate in ₹ per token. USDT and USDC are live."
               onChange={(t) => setValue("tokenSymbol", t, CHANGE)}
             />
           </div>
@@ -105,41 +122,11 @@ export function SellOrderFields({ order, highlight }: SellOrderFieldsProps) {
 
       <Highlight id="underwriter" active={highlight === "underwriter"}>
         <Field label="Underwriter">
-          <div
-            role="radiogroup"
-            aria-label="Underwriter"
-            className="grid grid-cols-2 gap-2"
-          >
-            {pricing.underwriterTiers.map((tier) => {
-              const active = tier.id === order.underwriter;
-              const { min, max } = tier.buyerLockPct;
-              return (
-                <button
-                  key={tier.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setValue("underwriter", tier.id, CHANGE)}
-                  className={`rounded-xl border p-3 text-left transition-colors ${
-                    active
-                      ? "border-brand/50 bg-brand/[0.07]"
-                      : "border-tint/[0.1] hover:border-tint/[0.2]"
-                  }`}
-                >
-                  <span className="text-foreground block text-sm font-semibold">
-                    {tier.name}
-                  </span>
-                  <span className="text-muted mt-0.5 block text-[11px] leading-snug">
-                    {tier.summary}
-                  </span>
-                  <span className="text-foreground-muted mt-2 inline-flex items-center gap-1 text-[11px]">
-                    <Lock className="h-3 w-3" />
-                    Buyer lock {min === max ? `${min}%` : `${min}–${max}%`}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <UnderwriterPicker
+            value={order.underwriter}
+            tiers={pricing.underwriterTiers}
+            onChange={(id) => setValue("underwriter", id, CHANGE)}
+          />
           <p className="text-muted mt-2 text-xs">
             Buyer collateral locked for the cover window:{" "}
             <span className="text-foreground font-mono tabular-nums">

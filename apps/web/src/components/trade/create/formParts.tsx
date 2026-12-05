@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Bot, Check, ChevronDown } from "lucide-react";
+import React from "react";
+import { Bot } from "lucide-react";
+import { SelectModal } from "@taintzero/ui";
+import type { TradeTokenSymbol } from "@taintzero/types";
 
 export type JumpTarget = "amount" | "window" | "underwriter" | "upi";
 
@@ -74,7 +75,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="bg-tint/[0.05] grid gap-1 rounded-xl p-1"
+      className="bg-tab-track grid gap-1 rounded-xl p-1"
       style={{
         gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
       }}
@@ -90,7 +91,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(opt.value)}
             className={`flex flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-2 text-xs font-medium transition-colors sm:text-sm ${
               active
-                ? "bg-surface-elevated text-foreground shadow-sm"
+                ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
                 : "text-muted hover:text-foreground"
             }`}
           >
@@ -102,68 +103,68 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Small dropdown for a currency/token chip inside an amount input. */
+/** A dropdown entry. Disabled entries may be values the form can't hold yet (e.g. upcoming tokens). */
+export type ChipOption<T extends string> =
+  | { value: T; disabled?: false; note?: string; detail?: string }
+  | { value: string; disabled: true; note?: string; detail?: string };
+
+/** Currency/token chip inside an amount input. Opens a modal list of choices. */
 export function ChipMenu<T extends string>({
   value,
   options,
   onChange,
+  title,
+  description,
 }: {
   value: T;
-  options: readonly { value: T; disabled?: boolean; note?: string }[];
+  options: readonly ChipOption<T>[];
   onChange: (next: T) => void;
+  /** Modal heading, e.g. "Choose crypto". */
+  title: string;
+  description?: string;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((p) => !p)}
-        aria-expanded={open}
-        className="bg-tint/[0.06] text-foreground hover:bg-tint/[0.1] flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 sm:py-2 sm:text-sm"
-      >
-        {value}
-        <ChevronDown
-          className={`text-muted h-3.5 w-3.5 transition-transform ${
-            open ? "rotate-180" : ""
-          }`}
-        />
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.15 }}
-            className="border-tint/[0.12] bg-surface-elevated absolute top-full right-0 z-30 mt-1.5 w-36 rounded-xl border p-1 shadow-xl"
-          >
-            {options.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                disabled={opt.disabled}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className="text-foreground hover:bg-tint/[0.06] flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-              >
-                <span>{opt.value}</span>
-                {opt.note ? (
-                  <span className="text-muted text-[10px]">{opt.note}</span>
-                ) : (
-                  value === opt.value && (
-                    <Check className="text-brand h-3.5 w-3.5" />
-                  )
-                )}
-              </button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <SelectModal
+      value={value}
+      options={options}
+      title={title}
+      description={description}
+      ariaLabel={title}
+      triggerClassName="bg-tint/[0.06] text-foreground hover:bg-tint/[0.1] flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3 sm:py-2 sm:text-sm"
+      onChange={(next) => {
+        const opt = options.find((o) => o.value === next);
+        if (opt && !opt.disabled) onChange(opt.value);
+      }}
+    />
   );
+}
+
+/** Token choices for the amount chip: tradable tokens first, then upcoming ones, each with its ₹ rate. */
+export function tokenChipOptions(config: {
+  tokens: readonly { id: TradeTokenSymbol; rateInr: number }[];
+  upcomingTokens: readonly { id: string; rateInr: number; note: string }[];
+}): ChipOption<TradeTokenSymbol>[] {
+  return [
+    ...config.tokens.map((t) => ({
+      value: t.id,
+      detail: formatRate(t.rateInr),
+    })),
+    ...config.upcomingTokens.map((t) => ({
+      value: t.id,
+      disabled: true as const,
+      note: t.note,
+      detail: formatRate(t.rateInr),
+    })),
+  ];
+}
+
+/** ₹ per token: paise for small rates, whole rupees for large ones. */
+export function formatRate(inr: number): string {
+  const digits = inr >= 1000 ? 0 : 2;
+  return `₹${inr.toLocaleString("en-IN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}`;
 }
 
 /** The agent's rate. Read-only by design: nobody negotiates it. */

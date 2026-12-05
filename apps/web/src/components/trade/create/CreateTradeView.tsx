@@ -21,32 +21,44 @@ import { useTxTracker } from "@/components/shared/TxTracker";
 import { useCreateTrade, type CreateTradeInput } from "@/lib/queries/trades";
 import { useAccountState, useUpdateAccount } from "@/lib/queries/account";
 import { useTradeBuilderConfig } from "@/lib/queries/config";
-import { fiatToCrypto, quoteSell, underwriterTier } from "@/lib/pricing/cover";
+import {
+  fiatToCrypto,
+  quoteSell,
+  tokenRate,
+  underwriterTier,
+} from "@/lib/pricing/cover";
 import {
   buildTradeOrderSchema,
   type TradeOrderFormValues,
 } from "@/lib/schemas/trade";
 import type {
-  CoverPricing,
   TradeBuilderConfig,
   TradeSide,
+  TradeTokenSymbol,
 } from "@taintzero/types";
 import type { JumpTarget } from "./formParts";
 import { TradeConfigProvider } from "./TradeConfigContext";
+import { useUpiStore } from "@/lib/stores/upi";
 
-type Token = "USDT" | "USDC";
+type Token = TradeTokenSymbol;
 
-/** Form values for a side from a preset. Switching side resets: the two forms share no fields but the token. */
+/**
+ * Form values for a side from the defaults. Switching side resets: the two forms share no fields but the token.
+ * A UPI ID the seller saved on this device wins over the preset's.
+ */
 function valuesFor(
-  preset:
-    | TradeBuilderConfig["orderDefaults"]
-    | TradeBuilderConfig["demoPreset"],
+  preset: TradeBuilderConfig["orderDefaults"],
   side: TradeSide,
   tokenSymbol: Token,
 ): TradeOrderFormValues {
-  return side === "buy"
-    ? { side, tokenSymbol, ...preset.buy }
-    : { side, tokenSymbol, ...preset.sell };
+  if (side === "buy") return { side, tokenSymbol, ...preset.buy };
+  const savedUpi = useUpiStore.getState().upiId;
+  return {
+    side,
+    tokenSymbol,
+    ...preset.sell,
+    upiId: savedUpi || preset.sell.upiId,
+  };
 }
 
 function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
@@ -83,7 +95,16 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
     mode: "onChange",
   });
 
-  const currentSide = methods.watch("side");
+  // Load the saved UPI ID from localStorage, then prefill it unless the seller already typed one.
+  const savedUpi = useUpiStore((st) => st.upiId);
+  useEffect(() => {
+    void useUpiStore.persist.rehydrate();
+  }, []);
+  useEffect(() => {
+    if (!savedUpi || methods.getValues("side") !== "sell") return;
+    if (methods.getFieldState("upiId").isDirty) return;
+    methods.setValue("upiId", savedUpi, { shouldValidate: true });
+  }, [savedUpi, methods]);
 
   const resetToSide = useCallback(
     (side: TradeSide) => {
@@ -122,20 +143,10 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
           toast.success(`Switched to ${targetAccount.label}`);
         })
         .catch(() => {
+          // Quietly keep the current profile; the form already switched side.
           lastAccountIdRef.current = previousAccountId;
-          toast.error("Failed to switch profile");
         });
     }
-  };
-
-  const handleLoadDemoPreset = () => {
-    methods.reset(
-      valuesFor(
-        config.demoPreset,
-        currentSide,
-        methods.getValues("tokenSymbol"),
-      ),
-    );
   };
 
   const handleJumpTo = (target: JumpTarget) => {
@@ -175,7 +186,7 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
 
     try {
       const result = await createTrade.mutateAsync(
-        toCreateTradeInput(values, config.pricing, {
+        toCreateTradeInput(values, config, {
           sellerId: sellerAccount.id,
           sellerName: sellerAccount.legalName,
           buyerId: buyerAccount.id,
@@ -203,22 +214,6 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleLoadDemoPreset}
-                className="border-brand/30 bg-brand/10 text-brand-soft hover:bg-brand/20 flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors sm:flex-initial sm:px-3.5"
-              >
-                <span>
-                  {currentSide === "buy"
-                    ? `Load ₹${config.demoPreset.buy.fiatAmount.toLocaleString(
-                        "en-IN",
-                      )} Demo`
-                    : `Load ${
-                        config.demoPreset.sell.cryptoAmount
-                      } ${methods.getValues("tokenSymbol")} Demo`}
-                </span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setIsHelpOpen(true)}
                 className="border-tint/[0.08] bg-tint/[0.02] text-foreground-muted hover:bg-tint/[0.05] hover:text-foreground flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors sm:flex-initial sm:px-3.5"
               >
@@ -228,13 +223,13 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
             </div>
           </div>
 
-          <div className="border-tint/[0.08] bg-tint/[0.02] grid grid-cols-2 rounded-xl border p-1 lg:hidden">
+          <div className="border-tint/[0.08] bg-tab-track grid grid-cols-2 gap-1 rounded-xl border p-1 lg:hidden">
             <button
               type="button"
               onClick={() => setMobileTab("form")}
               className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
                 mobileTab === "form"
-                  ? "bg-surface-elevated text-foreground shadow-sm"
+                  ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
                   : "text-muted hover:text-foreground"
               }`}
             >
@@ -246,7 +241,7 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
               onClick={() => setMobileTab("preview")}
               className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
                 mobileTab === "preview"
-                  ? "bg-surface-elevated text-foreground shadow-sm"
+                  ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
                   : "text-muted hover:text-foreground"
               }`}
             >
@@ -294,14 +289,16 @@ function CreateTradeContent({ config }: { config: TradeBuilderConfig }) {
 /** Form values → API input. The seller's numbers come from the same quote the form showed. */
 function toCreateTradeInput(
   values: TradeOrderFormValues,
-  pricing: CoverPricing,
+  config: Pick<TradeBuilderConfig, "pricing" | "tokens">,
   parties: { sellerId: string; sellerName: string; buyerId: string },
 ): CreateTradeInput {
+  const { pricing } = config;
+  const rate = tokenRate(config.tokens, values.tokenSymbol);
   const base = {
     sellerId: parties.sellerId,
     sellerName: parties.sellerName,
     tokenSymbol: values.tokenSymbol,
-    rate: pricing.agentRateInr,
+    rate,
   };
 
   if (values.side === "buy") {
@@ -310,11 +307,11 @@ function toCreateTradeInput(
       side: "buy",
       buyerId: parties.buyerId,
       amountInr: values.fiatAmount,
-      amountCrypto: fiatToCrypto(pricing, values.fiatAmount),
+      amountCrypto: fiatToCrypto(rate, values.fiatAmount),
     };
   }
 
-  const q = quoteSell(pricing, values);
+  const q = quoteSell(pricing, rate, values);
   return {
     ...base,
     side: "sell",

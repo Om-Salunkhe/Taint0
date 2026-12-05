@@ -47,7 +47,7 @@ export function PoolDepositCard({ pool, address }: PoolDepositCardProps) {
 
   return (
     <section className="border-tint/[0.08] bg-surface space-y-5 rounded-2xl border p-4 sm:p-6">
-      <div className="bg-tint/[0.05] grid grid-cols-2 gap-1 rounded-xl p-1">
+      <div className="bg-tab-track grid grid-cols-2 gap-1 rounded-xl p-1">
         {(["deposit", "withdraw"] as const).map((m) => (
           <button
             key={m}
@@ -56,7 +56,7 @@ export function PoolDepositCard({ pool, address }: PoolDepositCardProps) {
             aria-pressed={mode === m}
             className={`rounded-lg py-2 text-xs font-medium capitalize transition-colors sm:text-sm ${
               mode === m
-                ? "bg-surface-elevated text-foreground shadow-sm"
+                ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
                 : "text-muted hover:text-foreground"
             }`}
           >

@@ -94,7 +94,7 @@ export function TradeLifecycleHeader({
                   }}
                   className={`rounded-md px-2.5 py-1 font-medium capitalize transition-colors ${
                     isActive
-                      ? "bg-surface-elevated text-foreground shadow-sm"
+                      ? "bg-tab-active text-tab-active-fg ring-tab-active-ring shadow-sm ring-1"
                       : "text-muted hover:text-foreground"
                   }`}
                 >

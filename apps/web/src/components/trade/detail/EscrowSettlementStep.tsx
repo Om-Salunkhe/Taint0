@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
-import { CheckCircle2, Loader2, Lock } from "lucide-react";
+import React, { useState } from "react";
+import { CheckCircle2, ExternalLink, Loader2, Lock } from "lucide-react";
+import { Modal } from "@taintzero/ui";
 import type { TradeRecord } from "@taintzero/types";
 import { CopyField } from "@/components/shared/CopyField";
-import { QrCode } from "@/components/shared/QrCode";
+import { QR_LOGO_SRC, QrCode } from "@/components/shared/QrCode";
 import { upiPaymentUri } from "@/lib/upi";
 
 export interface EscrowSettlementStepProps {
@@ -150,42 +151,52 @@ export function EscrowSettlementStep({
   );
 }
 
-/** Scannable UPI request plus the same details for manual entry. */
+/** Full-width scannable UPI request, with the same details for manual entry underneath. */
 function UpiPayPanel({ trade }: { trade: TradeRecord }) {
+  const [upiOpen, setUpiOpen] = useState(false);
   const uri = upiPaymentUri({
     vpa: trade.upiId,
     payeeName: trade.sellerName,
     amountInr: trade.amountInr,
     note: trade.upiReference,
   });
+  const amount = `₹${trade.amountInr.toLocaleString("en-IN")}`;
 
   return (
-    <div className="border-tint/[0.08] bg-surface-inset flex flex-col items-center gap-4 rounded-xl border p-4 sm:flex-row sm:items-stretch">
-      <div className="flex shrink-0 flex-col items-center gap-2">
-        <a href={uri} aria-label="Open in a UPI app">
+    <div className="border-tint/[0.08] bg-surface-inset space-y-4 rounded-xl border p-4">
+      <div className="mx-auto w-full max-w-sm">
+        <a href={uri} aria-label="Open in a UPI app" className="block">
           <QrCode
             value={uri}
-            size={176}
-            label={`UPI QR to pay ₹${trade.amountInr} to ${trade.upiId}`}
+            logoSrc={QR_LOGO_SRC}
+            label={`UPI QR to pay ${amount} to ${trade.upiId}`}
           />
         </a>
-        <span className="text-success-light flex items-center gap-1.5 text-[11px] font-medium">
+        <p className="text-success-light mt-3 flex items-center justify-center gap-1.5 text-[11px] font-medium">
           <span className="bg-success-light h-1.5 w-1.5 animate-pulse rounded-full" />
           Live · awaiting payment
-        </span>
+        </p>
       </div>
 
-      <dl className="divide-tint/[0.06] w-full min-w-0 divide-y text-xs">
+      <dl className="divide-tint/[0.06] border-tint/[0.06] divide-y border-t text-xs">
         <div className="flex items-center justify-between gap-2 py-2.5">
           <dt className="text-muted">Amount</dt>
-          <dd className="text-foreground font-semibold tabular-nums">
-            ₹{trade.amountInr.toLocaleString("en-IN")}
+          <dd className="text-foreground text-sm font-semibold tabular-nums">
+            {amount}
           </dd>
         </div>
         <div className="flex items-center justify-between gap-2 py-2.5">
           <dt className="text-muted">Seller UPI ID</dt>
           <dd className="min-w-0">
-            <CopyField value={trade.upiId} />
+            <button
+              type="button"
+              onClick={() => setUpiOpen(true)}
+              aria-haspopup="dialog"
+              className="text-foreground hover:text-brand-soft decoration-tint/30 inline-flex max-w-full items-center gap-1.5 font-mono underline underline-offset-4 transition-colors"
+            >
+              <span className="truncate">{trade.upiId}</span>
+              <ExternalLink className="text-muted h-3 w-3 shrink-0" />
+            </button>
           </dd>
         </div>
         <div className="flex items-center justify-between gap-2 py-2.5">
@@ -195,6 +206,53 @@ function UpiPayPanel({ trade }: { trade: TradeRecord }) {
           </dd>
         </div>
       </dl>
+
+      <Modal
+        isOpen={upiOpen}
+        onClose={() => setUpiOpen(false)}
+        title="Pay by UPI ID"
+        description="Use these if you can't scan. Keep the reference in the note so the payment matches escrow."
+        size="sm"
+        footer={
+          <a
+            href={uri}
+            className="bg-brand text-on-brand hover:bg-brand-hover flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors"
+          >
+            Open in UPI app
+            <ExternalLink className="h-4 w-4" />
+          </a>
+        }
+      >
+        <dl className="space-y-4 text-sm">
+          <div className="space-y-1.5">
+            <dt className="text-muted text-xs">Seller UPI ID</dt>
+            <dd>
+              <CopyField
+                value={trade.upiId}
+                className="w-full justify-between px-3 py-2 text-sm"
+              />
+            </dd>
+          </div>
+          <div className="space-y-1.5">
+            <dt className="text-muted text-xs">Payee name</dt>
+            <dd className="text-foreground font-medium">{trade.sellerName}</dd>
+          </div>
+          <div className="flex gap-4">
+            <div className="flex-1 space-y-1.5">
+              <dt className="text-muted text-xs">Amount</dt>
+              <dd className="text-foreground font-semibold tabular-nums">
+                {amount}
+              </dd>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <dt className="text-muted text-xs">Reference</dt>
+              <dd>
+                <CopyField value={trade.upiReference} />
+              </dd>
+            </div>
+          </div>
+        </dl>
+      </Modal>
     </div>
   );
 }

@@ -101,7 +101,7 @@ export function MobileBottomNav({ variant = "app" }: MobileBottomNavProps) {
               aria-current={isActive ? "page" : undefined}
               className={`relative flex min-h-[54px] flex-col items-center justify-center rounded-[20px] px-2 py-1.5 transition-colors duration-200 ${FOCUS_RING} ${
                 isActive
-                  ? "text-foreground"
+                  ? "text-tab-active-fg"
                   : "text-muted hover:text-foreground"
               }`}
             >
@@ -113,7 +113,7 @@ export function MobileBottomNav({ variant = "app" }: MobileBottomNavProps) {
                       ? { duration: 0 }
                       : { type: "spring", stiffness: 380, damping: 32 }
                   }
-                  className="bg-tint/[0.07] ring-tint/[0.06] absolute inset-0 rounded-[20px] shadow-[inset_0_1px_0_rgb(255_255_255/0.35)] ring-1"
+                  className="bg-tab-active ring-tab-active-ring absolute inset-0 rounded-[20px] shadow-sm ring-1"
                 />
               )}
 
