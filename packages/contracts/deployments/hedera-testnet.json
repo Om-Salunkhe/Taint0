@@ -1,7 +1,7 @@
 {
   "network": "hederaTestnet",
   "chainId": 296,
-  "deployedAt": "2026-12-04T19:43:02.109Z",
+  "deployedAt": "2026-12-05T12:15:38.614Z",
   "deployer": "0x2256220d2Dbd5cb27e452C34265d18A0A31f80d5",
   "usdc": {
     "address": "0x0000000000000000000000000000000000068cDa",
@@ -10,12 +10,13 @@
   },
   "contracts": {
     "AttestationVerifier": "0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B",
-    "PolicyManager": "0x955E0e78cc846dC7F115aEE9B6002dfea84A4A60",
-    "Escrow": "0x6372A17BC69A6B81aa1606B563E47964A5044c56",
+    "PolicyManager": "0xEeA3662fd0f5DDa5DeaFC26C5Da0eC9605C4F8B0",
+    "Escrow": "0x1e996D9323085C90969404eE71fDf7178820EB5a",
+    "BuyerLock": "0xdEdFF856e37c234612B5686CD60f9921486D8935",
     "pools": {
-      "sentinel": "0xceB47957700D0c3167EFe3580E01B6c4dFa93553",
-      "vanguard": "0x9C1AE7fC178184cEE2D6708BeA831C9698E19342",
-      "alpha": "0x76D311EeE680Bce37EADc28C2ca2cf7d9D8d2ca1"
+      "sentinel": "0x88632eDD9d7DBb4D55660fB8c8Bc86322e0f1D8b",
+      "vanguard": "0x572D967fC6789eaF9e4f05Fc80efCE46F37d864a",
+      "alpha": "0x66008623fC82554750F814D31b708E7935b988ca"
     }
   },
   "roles": {
@@ -64,7 +65,9 @@
     "coverDurationSeconds": {
       "min": 3600,
       "max": 7776000
-    }
+    },
+    "maxLockBps": 3000,
+    "reviewPeriodSeconds": 1209600
   },
   "eip712": {
     "attester": {
@@ -81,7 +84,7 @@
         "name": "TaintZero Quote",
         "version": "1",
         "chainId": 296,
-        "verifyingContract": "0x955E0e78cc846dC7F115aEE9B6002dfea84A4A60"
+        "verifyingContract": "0xEeA3662fd0f5DDa5DeaFC26C5Da0eC9605C4F8B0"
       },
       "types": {
         "Quote": [
@@ -130,6 +133,10 @@
           {
             "name": "startRateBps",
             "type": "uint32"
+          },
+          {
+            "name": "lockBps",
+            "type": "uint16"
           }
         ]
       },
@@ -140,6 +147,7 @@
     "AttestationVerifier": "deployments/abi/AttestationVerifier.json",
     "InsurancePool": "deployments/abi/InsurancePool.json",
     "PolicyManager": "deployments/abi/PolicyManager.json",
-    "Escrow": "deployments/abi/Escrow.json"
+    "Escrow": "deployments/abi/Escrow.json",
+    "BuyerLock": "deployments/abi/BuyerLock.json"
   }
 }

@@ -10,6 +10,11 @@ import {AttestationVerifier} from "./AttestationVerifier.sol";
 import {PolicyManager} from "./PolicyManager.sol";
 import {HederaTokenAssociation} from "./HederaTokenAssociation.sol";
 
+/// What Escrow calls on BuyerLock.
+interface IBuyerLockHold {
+    function onLockHeld(bytes32 key, address buyer, uint256 amount) external;
+}
+
 /**
  * @title Escrow
  * @notice Holds the seller's USDC for an insured trade until the buyer's UPI payment is proven.
@@ -18,7 +23,9 @@ import {HederaTokenAssociation} from "./HederaTokenAssociation.sol";
  *    buyer its wallet pass named. Approve this contract on USDC for the amount first.
  *  - `markPaymentStarted` (buyer, once, before the deadline): +15 minutes.
  *  - `release` (buyer or seller): a passed payment_match for this trade (UTR one use) sends the USDC to the buyer and
- *    starts the policy's cover period.
+ *    starts the policy's cover period. If the policy has a lock (`PolicyManager.lockBpsOf`), amount × lockBps ÷ 10000
+ *    (rounded down) goes to BuyerLock instead, which pays a claim from it first and gives the rest back later.
+ *    Refunds and expiry never create a lock: the seller gets the whole amount back.
  *  - `refundOnMismatch` (buyer only): a signed payment_match with pass = false returns the USDC to the seller and
  *    cancels the policy (fees refunded, cover unreserved).
  *  - `expire` (anyone, after the deadline): the same refund when nothing was released.
@@ -47,6 +54,7 @@ contract Escrow is Ownable2Step, ReentrancyGuard, HederaTokenAssociation {
     }
 
     uint64 public constant PAYMENT_STARTED_EXTENSION = 15 minutes;
+    uint256 private constant BPS = 10_000;
 
     IERC20 public immutable usdc;
     AttestationVerifier public immutable verifier;
@@ -146,9 +154,17 @@ contract Escrow is Ownable2Step, ReentrancyGuard, HederaTokenAssociation {
 
         t.status = Status.Released;
         t.utrHash = utrHash;
-        usdc.safeTransfer(t.buyer, t.amount);
+        // The policy's lock stays back from the buyer and goes to BuyerLock until the claim window ends.
+        uint256 locked = t.amount * policyManager.lockBpsOf(key) / BPS;
+        uint256 toBuyer = t.amount - locked;
+        usdc.safeTransfer(t.buyer, toBuyer);
+        if (locked > 0) {
+            address buyerLock = address(policyManager.buyerLock());
+            usdc.safeTransfer(buyerLock, locked);
+            IBuyerLockHold(buyerLock).onLockHeld(key, t.buyer, locked);
+        }
         policyManager.onReleased(key, utrHash);
-        emit Released(key, t.buyer, t.amount, utrHash);
+        emit Released(key, t.buyer, toBuyer, utrHash);
     }
 
     /**

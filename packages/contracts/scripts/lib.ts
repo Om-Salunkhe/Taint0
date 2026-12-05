@@ -9,8 +9,9 @@ export const TESTNET_USDC = '0x0000000000000000000000000000000000068cda';
 export const GAS = {
   deployVerifier: 3_000_000,
   deployPool: 3_000_000,
-  deployPolicyManager: 6_000_000,
+  deployPolicyManager: 7_000_000,
   deployEscrow: 3_000_000,
+  deployBuyerLock: 3_000_000,
   config: 400_000,
   associate: 1_000_000,
   token: 1_000_000,
@@ -42,6 +43,8 @@ export type Deployment = {
     AttestationVerifier: string;
     PolicyManager: string;
     Escrow: string;
+    /** Absent in deployments made before the buyer lock. */
+    BuyerLock?: string;
     pools: Record<InsurerName, string>;
   };
   roles: {
@@ -56,6 +59,8 @@ export type Deployment = {
     lockWindowSeconds: number;
     claimGraceSeconds: number;
     coverDurationSeconds: { min: number; max: number };
+    maxLockBps?: number;
+    reviewPeriodSeconds?: number;
   };
   eip712: {
     attester: { domain: Record<string, unknown>; note: string };

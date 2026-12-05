@@ -33,6 +33,8 @@ export interface BuyerTrade {
   markAt?: number;
   /** Set once markPaymentStarted went through. */
   marked?: boolean;
+  /** Set once the unused lock came back. */
+  lockReleased?: boolean;
   notes: string[];
 }
 
@@ -75,6 +77,33 @@ export class Buyer {
   private note(t: BuyerTrade, line: string) {
     t.notes.push(`${new Date().toISOString()} ${line}`);
     this.d.log(`[buyer] ${t.tradeId} ${line}`);
+  }
+
+  /**
+   * Takes back what is due to the buyer: each trade's unused lock once its claim window has ended, and anything a review
+   * credited. Run every minute. A lock under review or forfeited is refused by the contract and left alone.
+   */
+  async sweepLocks(nowS = Math.floor(Date.now() / 1000)) {
+    const { chain, log } = this.d;
+    try {
+      for (const t of this.d.store.workflows<BuyerTrade>('buyer')) {
+        if (t.lockReleased || !t.request) continue;
+        const { amount, releasableAt } = await chain.lockedOf(t.tradeId);
+        if (amount === 0n || !releasableAt || nowS < releasableAt) continue;
+        try {
+          const tx = await chain.releaseLocked(t.tradeId);
+          t.lockReleased = true;
+          this.note(t, `lock of ${Number(amount) / 1e6} USDC released to the buyer (${tx})`);
+          this.save(t);
+        } catch (err) {
+          log(`[buyer] ${t.tradeId} lock not released: ${(err as Error).message}`);
+        }
+      }
+      const owed = await chain.buyerOwed(this.wallet);
+      if (owed > 0n) log(`[buyer] withdrew ${Number(owed) / 1e6} USDC credited by the lock (${await chain.withdrawBuyer()})`);
+    } catch (err) {
+      if (!(err instanceof ContractsNotReady)) log(`[buyer] lock sweep failed: ${(err as Error).message}`);
+    }
   }
 
   /** Restarts markPaymentStarted timers after a restart. */

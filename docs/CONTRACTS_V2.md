@@ -5,11 +5,12 @@ includes the review fixes agreed with it, and the fixes from the Dec 4 review be
 [`packages/contracts`](../packages/contracts). Tests: 72 passing
 (`npm test`).
 
-**Status:** live on **Hedera testnet** (chain `296`) since **2026-12-05**. `npm run status` and `npm run crosscheck`:
-all OK. Pools funded with 20 USDC (about 6.67 each). Machine-readable copy:
-[`deployments/hedera-testnet.json`](../packages/contracts/deployments/hedera-testnet.json); ABIs in
-[`deployments/abi/`](../packages/contracts/deployments/abi). [DEPLOY.md](../packages/contracts/DEPLOY.md) covers
-redeploying.
+**Status: replaced by v3 on 2026-12-05.** Everything on this page still describes the interface, except what
+[CONTRACTS_V3.md](CONTRACTS_V3.md) adds or changes (the buyer lock); the **live addresses are in CONTRACTS_V3.md**.
+The v2 contracts below stay on chain but are retired: their pools were emptied into v3 and the verifier no longer
+accepts them as consumers. Record: [`deployments/v2/`](../packages/contracts/deployments/v2).
+
+v2 addresses (retired):
 
 | Contract | EVM address | `apps/agents/.env` |
 | --- | --- | --- |

@@ -6,17 +6,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type OpenAI from 'openai';
 import type { Client } from '@hiero-ledger/sdk';
-import { Interface, Wallet, type InterfaceAbi } from 'ethers';
+import { Interface, TypedDataEncoder, Wallet, type InterfaceAbi } from 'ethers';
 import { attesterInfo } from '../../evidence/src/attester.js';
 import type { EvidenceProof, TradeEvidence } from '../../evidence/src/types.js';
 import { Buyer, markPaymentStartedAt, type BuyerTrade } from '../src/buyer.js';
-import { ESCROW_ABI, POLICY_MANAGER_ABI, POOL_ABI } from '../src/chain.js';
+import { BUYER_LOCK_ABI, ESCROW_ABI, POLICY_MANAGER_ABI, POOL_ABI } from '../src/chain.js';
 import type { TopicName } from '../src/config.js';
 import { holdRecheckOutcome, verifyFailedPayment, verifyWalletPass, type EvidenceClient } from '../src/evidence.js';
 import { dateToTs, type Mirror } from '../src/hedera.js';
 import { DecisionMsg, EvidenceMsg, RequestMsg } from '../src/messages.js';
 import { payoutMicro } from '../src/pricing.js';
-import { quoteDomain, signQuote } from '../src/quote.js';
+import { QUOTE_TYPES, quoteDomain, signQuote } from '../src/quote.js';
 import { Insurer } from '../src/insurer.js';
 import { Recovery } from '../src/recovery.js';
 import { Seller } from '../src/seller.js';
@@ -88,7 +88,7 @@ async function insure(tradeId: string, account: string, coverSeconds = 3_600) {
   const req = requestFor(cfg, t, '5600000', coverSeconds);
   const requestAt = new Date(Date.now() - 1000);
   seller.onRequest(req, { consensusTs: dateToTs(requestAt) });
-  const offers = [{ coverPct: 100, feeBps: 40, shareBps: 10000, startRateBps: 38 }];
+  const offers = [{ coverPct: 100, feeBps: 40, shareBps: 10000, startRateBps: 38, lockBps: 1000 }];
   const expiresAt = Math.floor(Date.now() / 1000) + 120;
   const signature = await signQuote(sentinel, quoteDomain(cfg.chainId), {
     tradeId,
@@ -113,12 +113,16 @@ async function insure(tradeId: string, account: string, coverSeconds = 3_600) {
 }
 
 // ---- The agents' ABIs against the deployed contracts: same functions, same argument types ----
-for (const [name, abi] of [['Escrow', ESCROW_ABI], ['PolicyManager', POLICY_MANAGER_ABI], ['InsurancePool', POOL_ABI]] as const) {
+for (const [name, abi] of [['Escrow', ESCROW_ABI], ['PolicyManager', POLICY_MANAGER_ABI], ['InsurancePool', POOL_ABI], ['BuyerLock', BUYER_LOCK_ABI]] as const) {
   const file = new URL(`../../../packages/contracts/deployments/abi/${name}.json`, import.meta.url);
   const json = JSON.parse(readFileSync(file, 'utf8')) as InterfaceAbi | { abi: InterfaceAbi };
   const deployed = new Interface('abi' in (json as object) ? (json as { abi: InterfaceAbi }).abi : (json as InterfaceAbi));
   new Interface(abi).forEachFunction((f) => assert.ok(deployed.getFunction(f.selector), `${name}.${f.format()} is not in the deployed ABI`));
 }
+
+// The signed quote's type string is the one PolicyManager hashes.
+const solidity = readFileSync(new URL('../../../packages/contracts/contracts/PolicyManager.sol', import.meta.url), 'utf8');
+assert.ok(solidity.includes(`"${TypedDataEncoder.from(QUOTE_TYPES as unknown as Record<string, { name: string; type: string }[]>).encodeType('Quote')}"`), 'Quote typehash matches PolicyManager');
 
 // ---- Pure rules ----
 assert.equal(payoutMicro(40_000n, 50_000n, 5_600_000n, 100), 4_480_000n, '₹400 held on a ₹500 trade pays 80% of 5.6 USDC');
@@ -263,6 +267,7 @@ store.saveWorkflow('buyer', 'tz-f3', {
   coverSeconds: 3_600,
   seller: cfg.accounts.seller.id,
   passProof: { id: 'p', url: 'https://verify.invalid/p', status: 'success' },
+  request: requestFor(cfg, t3, '5600000'),
   notes: [],
 } satisfies BuyerTrade);
 scripted.push(successProof('upi_sent_sbi'));
@@ -277,6 +282,16 @@ contracts.policies.set('tz-f3', { status: 'Cancelled' });
 await seller.expire('tz-f3');
 assert.equal(seller.get('tz-f3')!.phase, 'refunded', 'the seller sees the refund at its deadline');
 assert.equal(contracts.called('expire').length, expiries);
+
+// ---- The buyer takes its lock back only once it is due ----
+const lockState = { amount: 500_000n, releasableAt: 2_000 };
+(contracts.chain as unknown as { lockedOf: () => Promise<typeof lockState> }).lockedOf = async () => lockState;
+await buyer.sweepLocks(1_999);
+assert.equal(contracts.called('releaseLocked').length, 0, 'not before the claim window ends');
+await buyer.sweepLocks(2_000);
+assert.ok(contracts.called('releaseLocked').length >= 1);
+assert.equal(buyer.get('tz-f3')!.lockReleased, true);
+(contracts.chain as unknown as { lockedOf: () => Promise<typeof lockState> }).lockedOf = async () => ({ amount: 0n, releasableAt: 0 });
 
 // ---- Margins: the insurer's sweep withdraws what is owed, and nothing when nothing is ----
 const insurer = new Insurer({ cfg, key: 'sentinel', store: memoryStore(), chain: contracts.chain, log: () => {} } as unknown as ConstructorParameters<typeof Insurer>[0]);

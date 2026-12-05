@@ -67,6 +67,13 @@ export const Pricing = z.object({
   ageVerifiedPdFactor: z.number().gt(0).max(1),
   /** Cover up to this many days costs the base rate; longer cover is charged in proportion to its length. */
   durationBaseDays: z.number().positive(),
+  /** Buyer lock by risk group, in basis points of the trade; the contracts cap it at maxLockBps (3000). */
+  lockBpsByGroup: z.object({
+    A: z.number().int().min(0).max(3000),
+    B: z.number().int().min(0).max(3000),
+    C: z.number().int().min(0).max(3000),
+    D: z.number().int().min(0).max(3000),
+  }),
   feeFloorBps: z.number().int().positive(),
   feeCapBps: z.number().int().positive(),
 });
@@ -169,6 +176,7 @@ const EnvSchema = z.object({
   SENTINEL_POOL_ADDRESS: optionalAddress,
   VANGUARD_POOL_ADDRESS: optionalAddress,
   ALPHA_POOL_ADDRESS: optionalAddress,
+  BUYER_LOCK_ADDRESS: optionalAddress,
   AGENTS_DATA_FILE: z.string().min(1),
 });
 
@@ -201,6 +209,7 @@ export interface Config extends FileConfig {
     escrow?: string;
     policyManager?: string;
     pools: Record<InsurerKey, string | undefined>;
+    buyerLock?: string;
   };
   dataFile: string;
 }
@@ -269,6 +278,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       escrow: e.ESCROW_ADDRESS,
       policyManager: e.POLICY_MANAGER_ADDRESS,
       pools: { sentinel: e.SENTINEL_POOL_ADDRESS, vanguard: e.VANGUARD_POOL_ADDRESS, alpha: e.ALPHA_POOL_ADDRESS },
+      buyerLock: e.BUYER_LOCK_ADDRESS,
     },
     dataFile: e.AGENTS_DATA_FILE,
   };

@@ -16,7 +16,7 @@ const ATT =
 const PASS =
   'tuple(string tradeId,address buyerWallet,address sellerWallet,bytes32 buyerId,bool salary,bool ageVerified,uint64 proofTimestamp,uint64 attestedAt,uint64 expiresAt)';
 const HOLD = 'tuple(string tradeId,bytes32 holdRefHash,bytes32 utrHash,uint64 amountPaise,uint64 holdDate,uint64 attestedAt,uint64 expiresAt)';
-const OFFER = 'tuple(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps)';
+const OFFER = 'tuple(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps,uint16 lockBps)';
 const QUOTE = `tuple(string tradeId,address insurer,address seller,uint64 tradeMicroUsdc,uint64 tradePaise,uint64 expiresAt,${OFFER}[] offers)`;
 /** One insurer's signed menu, the offer taken from it, and the share of the cover taken (≤ that offer's share). */
 const PICK = `tuple(${QUOTE} quote,bytes signature,uint8 offerIndex,uint32 takeShareBps)`;
@@ -47,6 +47,14 @@ export const POLICY_MANAGER_ABI = [
   'function debtOf(address seller) view returns (uint256)',
   'function withdrawMargin(address to)',
   'function marginOwed(address insurer) view returns (uint256)',
+];
+
+/** BuyerLock (contracts v3): holds the part of the trade kept back from the buyer. */
+export const BUYER_LOCK_ABI = [
+  'function releaseLocked(string tradeId)',
+  'function withdrawBuyer(address to)',
+  'function lockedOf(string tradeId) view returns (uint256 amount, uint64 releasableAt)',
+  'function buyerOwed(address buyer) view returns (uint256)',
 ];
 
 export const POOL_ABI = ['function getPoolMetrics() view returns (uint256 balance, uint256 reserved)'];
@@ -259,6 +267,30 @@ export class Chain {
   /** Pays an insurer's credited margins to its own wallet. */
   withdrawMargin(role: Role) {
     return this.send(this.policyManager(role).withdrawMargin(this.wallet(role).address, this.gas('policy')));
+  }
+
+  private buyerLock(role?: Role) {
+    if (!this.cfg.contracts.buyerLock) throw new ContractsNotReady('BUYER_LOCK_ADDRESS');
+    return new Contract(this.cfg.contracts.buyerLock, BUYER_LOCK_ABI, role ? this.wallet(role) : this.provider);
+  }
+
+  /** The unused lock and the first second it can be released (0 before the escrow release). */
+  async lockedOf(tradeId: string): Promise<{ amount: bigint; releasableAt: number }> {
+    const [amount, releasableAt] = (await this.buyerLock().lockedOf(tradeId)) as [bigint, bigint];
+    return { amount: BigInt(amount), releasableAt: Number(releasableAt) };
+  }
+
+  releaseLocked(tradeId: string) {
+    return this.send(this.buyerLock('buyer').releaseLocked(tradeId, this.gas('policy')));
+  }
+
+  async buyerOwed(buyerEvm: string): Promise<bigint> {
+    return BigInt(await this.buyerLock().buyerOwed(buyerEvm));
+  }
+
+  /** The buyer takes what BuyerLock has credited to it, to its own wallet. */
+  withdrawBuyer() {
+    return this.send(this.buyerLock('buyer').withdrawBuyer(this.wallet('buyer').address, this.gas('policy')));
   }
 
   async poolMetrics(pool: string): Promise<{ balance: bigint; reserved: bigint }> {

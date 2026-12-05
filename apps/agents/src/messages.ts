@@ -52,6 +52,8 @@ export const Offer = z.object({
   shareBps: z.number().int().min(1).max(10000),
   /** The formula's starting rate for this level, so anyone can see how far the model moved it. */
   startRateBps: z.number().int().min(0),
+  /** Part of the trade USDC kept back from the buyer at release, in basis points. */
+  lockBps: z.number().int().min(0).max(10000),
 });
 export type Offer = z.infer<typeof Offer>;
 

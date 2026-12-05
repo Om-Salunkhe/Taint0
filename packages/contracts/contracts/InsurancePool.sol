@@ -19,7 +19,7 @@ import {HederaTokenAssociation} from "./HederaTokenAssociation.sol";
  *
  * @dev Accounting in USDC base units (6 decimals):
  *      - `balance`: USDC this pool counts as its own (deposits + fees + repayments − payouts − withdrawals). The real
- *        token balance is at least this; USDC sent here directly is ignored.
+ *        token balance is at least this; USDC sent here directly is ignored. Forfeited buyer locks also add to it.
  *      - `reserved`: cover promised to open policies. Always ≤ `balance`. Utilization U = reserved ÷ balance.
  *      - `receivable`: claims paid out that sellers still owe back (written off → loss).
  */
@@ -52,6 +52,7 @@ contract InsurancePool is Ownable2Step, ReentrancyGuard, HederaTokenAssociation 
     event Paid(bytes32 indexed policyKey, address indexed to, uint256 amount);
     event RepaymentReceived(uint256 amount, uint256 receivable);
     event WrittenOff(uint256 amount, uint256 receivable);
+    event ForfeitReceived(bytes32 indexed key, uint256 amount);
 
     error NotPolicyManager(address caller);
     error ZeroAddress();
@@ -183,6 +184,15 @@ contract InsurancePool is Ownable2Step, ReentrancyGuard, HederaTokenAssociation 
         balance += amount;
         receivable -= amount;
         emit RepaymentReceived(amount, receivable);
+    }
+
+    /// Counts a forfeited buyer lock PolicyManager has already sent here. It was never paid out by this pool, so it
+    /// raises `balance` and leaves `receivable` alone. Refused unless the USDC is really here.
+    function receiveForfeit(bytes32 policyKey, uint256 amount) external onlyPolicyManager {
+        if (amount == 0) return;
+        _requireBacked(amount);
+        balance += amount;
+        emit ForfeitReceived(policyKey, amount);
     }
 
     /// A written-off debt: the loss stays with the pool (its balance already dropped at payout).

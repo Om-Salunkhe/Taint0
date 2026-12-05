@@ -35,6 +35,7 @@ export const QUOTE_TYPES = {
     { name: 'feeBps', type: 'uint32' },
     { name: 'shareBps', type: 'uint32' },
     { name: 'startRateBps', type: 'uint32' },
+    { name: 'lockBps', type: 'uint16' },
   ],
 };
 
@@ -49,7 +50,9 @@ export const TRADE = usd(1000);
 export const TRADE_PAISE = 8_500_000n;
 export const istDayStart = (t: number) => Math.floor((t + 19_800) / DAY) * DAY - 19_800;
 
-export type Offer = { coverPct: number; feeBps: number; shareBps: number; startRateBps: number };
+export type Offer = { coverPct: number; feeBps: number; shareBps: number; startRateBps: number; lockBps: number };
+/** An offer as tests write it: `lockBps` defaults to 0 (no buyer lock), as in v2. */
+export type OfferInput = Omit<Offer, 'lockBps'> & { lockBps?: number };
 export type Quote = {
   tradeId: string;
   insurer: string;
@@ -91,11 +94,14 @@ export async function deployAll({ ethers, networkHelpers }: Conn) {
   const pmAddr = await pm.getAddress();
   const escrow = await ethers.deployContract('Escrow', [usdcAddr, verifierAddr, pmAddr, owner.address, 2 * HOUR]);
   const escrowAddr = await escrow.getAddress();
+  const buyerLock = await ethers.deployContract('BuyerLock', [usdcAddr, pmAddr, owner.address, 14 * DAY]);
+  const buyerLockAddr = await buyerLock.getAddress();
 
   await verifier.setConsumer(pmAddr, true);
   await verifier.setConsumer(escrowAddr, true);
   await pm.setEscrow(escrowAddr);
   await pm.setRecoveryAgent(recovery.address);
+  await pm.setBuyerLock(buyerLockAddr);
   const margins = { sentinel: 10, vanguard: 20, alpha: 5 };
   const insurers = { sentinel, vanguard, alpha };
   for (const name of ['sentinel', 'vanguard', 'alpha'] as const) {
@@ -154,15 +160,15 @@ export async function deployAll({ ethers, networkHelpers }: Conn) {
 
   // ---- insurer quotes ----
 
-  async function quote(tradeId: string, insurer: typeof sentinel, offers: Offer[], over: Partial<Quote> = {}): Promise<Quote> {
+  async function quote(tradeId: string, insurer: typeof sentinel, offers: OfferInput[], over: Partial<Omit<Quote, 'offers'>> & { offers?: OfferInput[] } = {}): Promise<Quote> {
     return {
       tradeId, insurer: insurer.address, seller: seller.address, tradeMicroUsdc: TRADE, tradePaise: TRADE_PAISE,
-      expiresAt: (await now()) + 600, offers, ...over,
+      expiresAt: (await now()) + 600, ...over, offers: (over.offers ?? offers).map((o) => ({ lockBps: 0, ...o })),
     };
   }
   const sign = (q: Quote, signer: typeof sentinel) => signer.signTypedData(quoteDomain, QUOTE_TYPES, q);
-  async function pick(tradeId: string, who: 'sentinel' | 'vanguard' | 'alpha', share: number, offerIndex = 1, over: Partial<Quote> = {}, signer?: typeof sentinel): Promise<Pick> {
-    const q = await quote(tradeId, insurers[who], MENUS[who], over);
+  async function pick(tradeId: string, who: 'sentinel' | 'vanguard' | 'alpha', share: number, offerIndex = 1, over: Partial<Quote> = {}, signer?: typeof sentinel, lockBps = 0): Promise<Pick> {
+    const q = await quote(tradeId, insurers[who], MENUS[who].map((o) => ({ ...o, lockBps })), over);
     return { quote: q, signature: await sign(q, signer ?? insurers[who]), offerIndex, takeShareBps: share };
   }
   /** Sentinel 50%, Vanguard 30%, Alpha 20%, all at the offer index given (1 = 100% cover). */
@@ -191,7 +197,7 @@ export async function deployAll({ ethers, networkHelpers }: Conn) {
 
   return {
     owner, seller, buyer, sentinel, vanguard, alpha, recovery, stranger, insurers,
-    usdc, verifier, pools, pm, escrow, attester, attesterDomain, quoteDomain,
+    usdc, verifier, pools, pm, escrow, buyerLock, attester, attesterDomain, quoteDomain,
     walletPass, payment, hold, quote, sign, pick, defaultPicks, create, lock, release, active, now,
   };
 }
