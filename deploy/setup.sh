@@ -3,7 +3,7 @@
 # Run it on the server, from the repo:   bash deploy/setup.sh <public-ip>  [domain]
 #   bash deploy/setup.sh 34.93.10.20                -> agents.34-93-10-20.sslip.io, evidence..., bank...
 #   bash deploy/setup.sh 34.93.10.20 example.com    -> agents.example.com, evidence.example.com, bank.example.com
-# Before running it, put the three env files in place (see docs/DEPLOY_SERVER.md):
+# Before running it, put the three env files in place:
 #   apps/agents/.env  apps/evidence/.env  apps/demo-bank/.env
 # Safe to run again.
 set -euo pipefail

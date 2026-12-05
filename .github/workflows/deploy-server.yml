@@ -6,7 +6,7 @@
 # The tagged commit must be on master. It logs in over SSH and runs deploy/update.sh <commit>, which pulls, installs
 # and restarts all three services. The Actions tab also has "Run workflow", which deploys the latest master.
 #
-# Repository secrets (Settings → Secrets and variables → Actions), see docs/DEPLOY_SERVER.md:
+# Repository secrets (Settings → Secrets and variables → Actions):
 #   SERVER_HOST     the server's public IP
 #   SERVER_USER     the Linux user that owns ~/Taint0
 #   SERVER_SSH_KEY  the private deploy key (its public half is in that user's ~/.ssh/authorized_keys)
@@ -60,7 +60,7 @@ jobs:
           SHA: ${{ steps.pick.outputs.sha }}
         run: |
           for v in HOST USER_NAME KEY; do
-            [ -n "${!v}" ] || { echo "::error::Secret for $v is not set (see docs/DEPLOY_SERVER.md)"; exit 1; }
+            [ -n "${!v}" ] || { echo "::error::Secret for $v is not set"; exit 1; }
           done
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
