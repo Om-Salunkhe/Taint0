@@ -40,7 +40,8 @@ const wallet = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'expected a 0x wallet add
 const NewListing = z.object({
   amountInr: z.number().positive().max(10_000_000),
   pricePaisePerUsdc: z.number().int().positive(),
-  buyerWallet: wallet,
+  /** The buyer's own wallet; the buyer agent's wallet when left out. */
+  buyerWallet: wallet.optional(),
   notifyUrl: z.string().url().max(300).optional(),
 });
 const FromMatch = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().optional() });
@@ -133,7 +134,10 @@ export function apiServer(d: {
   // The matching agent's directory. The buyer ID stays private.
   app.post(
     '/listings',
-    wrap((req) => step(d.matcher.register(parse(NewListing, req.body)))),
+    wrap((req) => {
+      const l = parse(NewListing, req.body);
+      return step(d.matcher.register({ ...l, buyerWallet: l.buyerWallet ?? d.buyer.wallet }));
+    }),
   );
   // The buyer agent pays the matching fee (x402) for a listing in its own wallet; the agent then finds a seller.
   // Other buyers pay at the x402 server's POST /auto-match themselves.
