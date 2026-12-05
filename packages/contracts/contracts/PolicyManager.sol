@@ -12,6 +12,13 @@ import {AttestationVerifier} from "./AttestationVerifier.sol";
 import {InsurancePool} from "./InsurancePool.sol";
 import {HederaTokenAssociation} from "./HederaTokenAssociation.sol";
 
+/// What PolicyManager calls on BuyerLock.
+interface IBuyerLock {
+    function onClaim(bytes32 key, address seller, uint256 amount) external returns (uint256 used);
+    function onRepaid(bytes32 key, uint256 amount) external;
+    function isForfeited(bytes32 key) external view returns (bool);
+}
+
 /**
  * @title PolicyManager
  * @notice Insured trades with several competing insurers (Sentinel, Vanguard, Alpha) sharing one policy.
@@ -23,10 +30,15 @@ import {HederaTokenAssociation} from "./HederaTokenAssociation.sol";
  *  3. Escrow.release → `onReleased`: the cover period starts and the held fees are paid out: each insurer's margin is
  *     credited for it to withdraw (`withdrawMargin`), the rest goes to its pool. Escrow.refundOnMismatch / expire → `onCancelled`: fees back to the seller.
  *  4. `claim` (seller or recovery agent): a verified HoldAttestation naming the trade's UTR, dated in the cover period,
- *     pays min(amount held, cover), split by share, and records it as the seller's debt to the pools.
- *  5. `repay` (seller) pays back its claimed policies oldest first, each one's pools pro rata to what they are still
- *     owed; `writeOff` (recovery agent proposes, owner confirms) clears what one policy still owes.
- *     With no claim, anyone may `close` after the cover period (+ claim grace) and the pools unreserve.
+ *     pays min(amount held, cover): first from the buyer's lock (BuyerLock), the rest from the pools by share, and
+ *     records the whole payout as the seller's debt.
+ *  5. `repay` (seller) pays back its claimed policies oldest first; within a policy the buyer's taken lock first, then
+ *     the pools pro rata to what they are still owed. `writeOff` (recovery agent proposes, owner confirms) clears what
+ *     one policy still owes. With no claim, anyone may `close` after the cover period (+ claim grace).
+ *
+ *  Buyer lock: each offer signs a `lockBps`; the policy takes the highest among its picks (`lockBpsOf`). Escrow keeps
+ *  that part of the trade USDC back at release and BuyerLock holds it until the claim window ends. `lockBps = 0`
+ *  behaves exactly as before.
  *
  * @dev Quotes are EIP-712 under { name: "TaintZero Quote", version: "1", chainId, verifyingContract: this }.
  *      Amounts are USDC base units (6 decimals). Policies are keyed by `keccak256(bytes(tradeId))`.
@@ -46,6 +58,7 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         uint32 feeBps; // fee in bps of the trade amount for the whole cover at this level
         uint32 shareBps; // largest share of this level's cover the insurer will take
         uint32 startRateBps; // the insurer's starting rate before its adjustment (informational)
+        uint16 lockBps; // part of the trade USDC kept back from the buyer at release, in bps (≤ maxLockBps)
     }
 
     /// An insurer's signed menu for one trade and one seller.
@@ -91,7 +104,8 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         BadShare,
         FeeOutOfBand,
         BadSignature,
-        DuplicateInsurer
+        DuplicateInsurer,
+        LockTooHigh
     }
 
     struct Policy {
@@ -135,9 +149,9 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
     // ---------------------------------------------------------------- constants
 
     bytes32 public constant OFFER_TYPEHASH =
-        keccak256("Offer(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps)");
+        keccak256("Offer(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps,uint16 lockBps)");
     bytes32 public constant QUOTE_TYPEHASH = keccak256(
-        "Quote(string tradeId,address insurer,address seller,uint64 tradeMicroUsdc,uint64 tradePaise,uint64 expiresAt,Offer[] offers)Offer(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps)"
+        "Quote(string tradeId,address insurer,address seller,uint64 tradeMicroUsdc,uint64 tradePaise,uint64 expiresAt,Offer[] offers)Offer(uint16 coverPct,uint32 feeBps,uint32 shareBps,uint32 startRateBps,uint16 lockBps)"
     );
 
     uint256 private constant BPS = 10_000;
@@ -157,6 +171,10 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
 
     address public escrow;
     address public recoveryAgent;
+    /// Holds the buyer's lock and the buyer's money waiting on a review.
+    IBuyerLock public buyerLock;
+    /// The highest lock an offer may ask for, in bps of the trade amount.
+    uint16 public maxLockBps;
 
     mapping(address insurer => InsurerInfo) public insurers;
     address[] private _insurerList;
@@ -174,9 +192,13 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
     /// What each seller owes back after a paid claim, in total and per pool (sums of the per-policy amounts below).
     mapping(address seller => uint256) public debtOf;
     mapping(address seller => mapping(address pool => uint256)) public poolDebt;
-    /// What one claimed policy still owes, in total and per share (same index as `getShares`).
+    /// What one claimed policy still owes: `policyDebt = buyerDebt + Σ shareDebt`. `buyerDebt` is what the claim took
+    /// from the buyer's lock; `shareDebt` (same index as `getShares`) and `poolDebt` cover only the pools.
     mapping(bytes32 key => uint256) public policyDebt;
+    mapping(bytes32 key => uint256) public buyerDebt;
     mapping(bytes32 key => mapping(uint256 shareIndex => uint256)) public shareDebt;
+    /// The policy's lock in bps: the highest `lockBps` among its picks. Escrow reads it at release.
+    mapping(bytes32 key => uint16) public lockBpsOf;
     /// Each seller's claimed policies in claim order; `repay` pays them oldest first, from `_debtHead`.
     mapping(address seller => bytes32[]) private _debtQueue;
     mapping(address seller => uint256) private _debtHead;
@@ -191,6 +213,10 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
     event InsurerActiveSet(address indexed insurer, bool active);
     event EscrowSet(address indexed escrow);
     event RecoveryAgentSet(address indexed agent);
+    event BuyerLockSet(address indexed buyerLock);
+    event MaxLockBpsSet(uint16 maxLockBps);
+    event PolicyLockSet(bytes32 indexed key, uint16 lockBps);
+    event ForfeitPaid(bytes32 indexed key, address indexed pool, uint256 amount);
     event WindowsSet(uint64 lockWindow, uint64 claimGrace, uint64 minCoverDuration, uint64 maxCoverDuration);
     event PolicyCreated(
         bytes32 indexed key, string tradeId, address indexed seller, address indexed buyer, uint16 coverPct, uint256 cover, uint256 totalFee, uint64 coverDuration
@@ -236,6 +262,8 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
     error PoolMismatch();
     error PoolInUse(address pool);
     error NothingOwed();
+    error NotBuyerLock(address caller);
+    error NoBuyerLock();
 
     modifier onlyEscrow() {
         if (msg.sender != escrow) revert NotEscrow(msg.sender);
@@ -252,6 +280,7 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         usdc = usdc_;
         verifier = verifier_;
         _setWindows(30 minutes, 3 days, 1 hours, 90 days);
+        maxLockBps = 3_000;
     }
 
     /// Associates PolicyManager with USDC on Hedera (it holds fees and repayments in transit).
@@ -288,6 +317,19 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         if (agent == address(0)) revert ZeroAddress();
         recoveryAgent = agent;
         emit RecoveryAgentSet(agent);
+    }
+
+    function setBuyerLock(address buyerLock_) external onlyOwner {
+        if (buyerLock_ == address(0)) revert ZeroAddress();
+        buyerLock = IBuyerLock(buyerLock_);
+        emit BuyerLockSet(buyerLock_);
+    }
+
+    /// Applies to new policies; open ones keep their lock.
+    function setMaxLockBps(uint16 maxLockBps_) external onlyOwner {
+        if (maxLockBps_ > BPS) revert InvalidSettings();
+        maxLockBps = maxLockBps_;
+        emit MaxLockBpsSet(maxLockBps_);
     }
 
     function setWindows(uint64 lockWindow_, uint64 claimGrace_, uint64 minCover_, uint64 maxCover_) external onlyOwner {
@@ -371,6 +413,7 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
     ) private returns (uint256 totalFee) {
         uint256 shareSum;
         uint256 coverLeft = cover;
+        uint16 lockBps;
         Share[] storage shares = _shares[key];
         for (uint256 i; i < picks.length; ++i) {
             Pick calldata k = picks[i];
@@ -388,6 +431,8 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
             coverLeft -= shareCover;
 
             InsurerInfo storage info = insurers[k.quote.insurer];
+            uint16 offerLock = k.quote.offers[k.offerIndex].lockBps;
+            if (offerLock > lockBps) lockBps = offerLock;
             uint256 fee = uint256(trade) * k.quote.offers[k.offerIndex].feeBps * k.takeShareBps / 1e8;
             uint256 margin = uint256(trade) * info.marginBps * k.takeShareBps / 1e8;
             if (margin > fee) margin = fee;
@@ -397,6 +442,12 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
             emit ShareTaken(key, k.quote.insurer, address(info.pool), k.takeShareBps, shareCover, fee, margin);
         }
         if (shareSum != BPS) revert SharesNotFull(shareSum);
+        // The highest lock among the picks applies to the whole policy.
+        if (lockBps > 0) {
+            if (address(buyerLock) == address(0)) revert NoBuyerLock();
+            lockBpsOf[key] = lockBps;
+            emit PolicyLockSet(key, lockBps);
+        }
     }
 
     function _pickError(bytes32 key, address seller, uint16 coverPct, uint64 trade, uint64 paise, Pick calldata k)
@@ -416,6 +467,7 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         if (o.coverPct != coverPct) return PickError.CoverMismatch;
         if (k.takeShareBps == 0 || k.takeShareBps > o.shareBps || k.takeShareBps > BPS) return PickError.BadShare;
         if (o.feeBps < MIN_FEE_BPS || o.feeBps > MAX_FEE_BPS) return PickError.FeeOutOfBand;
+        if (o.lockBps > maxLockBps) return PickError.LockTooHigh;
         (address signer, ECDSA.RecoverError err,) = ECDSA.tryRecover(hashQuote(q), k.signature);
         if (err != ECDSA.RecoverError.NoError || signer != q.insurer) return PickError.BadSignature;
         return PickError.None;
@@ -520,12 +572,19 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         uint256 payout = held < p.cover ? held : p.cover;
         p.status = Status.Claimed;
 
+        // The buyer's lock pays first (BuyerLock also opens a review); the pools pay the rest by share. Every pool is
+        // still settled (`pay` with 0 frees its reservation).
+        uint256 used;
+        if (lockBpsOf[key] > 0) used = buyerLock.onClaim(key, p.seller, payout);
+        uint256 rest = payout - used;
+        buyerDebt[key] = used;
+
         Share[] storage shares = _shares[key];
-        uint256 left = payout;
-        uint256 paid;
+        uint256 left = rest;
+        uint256 paid = used;
         for (uint256 i; i < shares.length; ++i) {
             Share storage s = shares[i];
-            uint256 part = i == shares.length - 1 ? left : payout * s.shareBps / BPS;
+            uint256 part = i == shares.length - 1 ? left : rest * s.shareBps / BPS;
             if (part > left) part = left;
             if (part > s.cover) part = s.cover;
             left -= part;
@@ -585,14 +644,32 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         emit Repaid(msg.sender, amount, debt - amount);
     }
 
-    /// Pays `take` of one policy's `owed` debt to its shares' pools, pro rata to each share's remaining debt.
+    /// Pays `take` of one policy's `owed` debt: the buyer's taken lock first (to BuyerLock, or to the pools if the
+    /// buyer's lock was forfeited), then its shares' pools, pro rata to each share's remaining debt.
     function _repayPolicy(address seller, bytes32 key, uint256 take, uint256 owed) private {
+        uint256 bDebt = buyerDebt[key];
+        uint256 toBuyer = take < bDebt ? take : bDebt;
+        if (toBuyer > 0) {
+            buyerDebt[key] = bDebt - toBuyer;
+            if (buyerLock.isForfeited(key)) {
+                _forfeitToPools(key, toBuyer);
+            } else {
+                usdc.safeTransfer(address(buyerLock), toBuyer);
+                buyerLock.onRepaid(key, toBuyer);
+            }
+        }
+        policyDebt[key] = owed - take;
+        emit PolicyRepaid(key, take, owed - take);
+
+        uint256 poolTake = take - toBuyer;
+        if (poolTake == 0) return;
+        uint256 poolOwed = owed - bDebt;
         Share[] storage shares = _shares[key];
         uint256 n = shares.length;
         uint256[] memory parts = new uint256[](n);
-        uint256 left = take;
+        uint256 left = poolTake;
         for (uint256 i; i < n; ++i) {
-            uint256 part = take * shareDebt[key][i] / owed;
+            uint256 part = poolTake * shareDebt[key][i] / poolOwed;
             parts[i] = part;
             left -= part;
         }
@@ -611,8 +688,28 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
             usdc.safeTransfer(address(pool), parts[i]);
             pool.receiveRepayment(parts[i]);
         }
-        policyDebt[key] = owed - take;
-        emit PolicyRepaid(key, take, owed - take);
+    }
+
+    /// BuyerLock: a forfeited buyer's money (already sent here) goes to the policy's pools.
+    function onForfeit(bytes32 key, uint256 amount) external nonReentrant {
+        if (msg.sender != address(buyerLock)) revert NotBuyerLock(msg.sender);
+        _forfeitToPools(key, amount);
+    }
+
+    /// Splits `amount` among the policy's pools by share, the rounding remainder to the last. Raises each pool's
+    /// balance without touching its receivable (no pool paid this money out).
+    function _forfeitToPools(bytes32 key, uint256 amount) private {
+        Share[] storage shares = _shares[key];
+        uint256 left = amount;
+        for (uint256 i; i < shares.length; ++i) {
+            uint256 part = i == shares.length - 1 ? left : amount * shares[i].shareBps / BPS;
+            left -= part;
+            if (part == 0) continue;
+            InsurancePool pool = shares[i].pool;
+            usdc.safeTransfer(address(pool), part);
+            pool.receiveForfeit(key, part);
+            emit ForfeitPaid(key, address(pool), part);
+        }
     }
     /// The recovery agent proposes writing off a claimed policy's unrecovered debt, with the evidence pack's hash.
     function writeOff(string calldata tradeId, bytes32 evidenceHash) external {
@@ -628,7 +725,7 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
     }
 
     /// A team member (the owner) co-signs the proposed write-off: what this policy still owes is cleared and its pools
-    /// keep the loss. The seller's debts on other policies stay.
+    /// (and the buyer, for any lock the claim took) keep the loss. The seller's debts on other policies stay.
     function confirmWriteOff(string calldata tradeId) external onlyOwner nonReentrant {
         bytes32 key = keccak256(bytes(tradeId));
         Policy storage p = _policies[key];
@@ -639,8 +736,10 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         delete writeOffProposal[key];
 
         // Only what this policy still owes: other policies' debts are untouched.
+        // The buyer's taken lock is lost along with the pools' share.
         uint256 total = policyDebt[key];
         policyDebt[key] = 0;
+        buyerDebt[key] = 0;
         Share[] storage shares = _shares[key];
         for (uint256 i; i < shares.length; ++i) {
             uint256 part = shareDebt[key][i];
@@ -683,7 +782,7 @@ contract PolicyManager is EIP712, Ownable2Step, ReentrancyGuard, HederaTokenAsso
         bytes32[] memory offerHashes = new bytes32[](n);
         for (uint256 i; i < n; ++i) {
             Offer calldata o = q.offers[i];
-            offerHashes[i] = keccak256(abi.encode(OFFER_TYPEHASH, o.coverPct, o.feeBps, o.shareBps, o.startRateBps));
+            offerHashes[i] = keccak256(abi.encode(OFFER_TYPEHASH, o.coverPct, o.feeBps, o.shareBps, o.startRateBps, o.lockBps));
         }
         return _hashTypedDataV4(
             keccak256(

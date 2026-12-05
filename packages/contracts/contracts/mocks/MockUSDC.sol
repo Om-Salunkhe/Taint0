@@ -11,7 +11,19 @@ contract MockUSDC is ERC20 {
         return 6;
     }
 
+    /// Wallets that can't receive, like a Hedera account that dissociated the token.
+    mapping(address => bool) public blocked;
+
     function mint(address to, uint256 amount) external {
         _mint(to, amount);
+    }
+
+    function setBlocked(address account, bool on) external {
+        blocked[account] = on;
+    }
+
+    function _update(address from, address to, uint256 value) internal override {
+        require(!blocked[to], "receiver not associated");
+        super._update(from, to, value);
     }
 }

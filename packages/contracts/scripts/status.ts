@@ -1,4 +1,5 @@
-// Read-only health check of the v2 deployment: wiring, roles, USDC associations and each pool's numbers.
+// Read-only health check of the deployment: wiring, roles, USDC associations and each pool's numbers (and the buyer lock,
+// when the deployment has one).
 // Run: npm run status   (exit code 1 if anything is wrong)
 import { network } from 'hardhat';
 import { ERC20_ABI, INSURER_NAMES, isAssociated, readDeployment } from './lib.js';
@@ -34,6 +35,12 @@ for (const name of INSURER_NAMES) {
   checks.push([`${name}: insurer wallet associated with USDC`, await isAssociated(ins.address, d.usdc.tokenId)]);
 }
 if (d.roles.recoveryAgent) checks.push(['recovery agent associated with USDC', await isAssociated(d.roles.recoveryAgent, d.usdc.tokenId)]);
+const buyerLock = c.BuyerLock ? await ethers.getContractAt('BuyerLock', c.BuyerLock) : null;
+if (buyerLock && c.BuyerLock) {
+  checks.push(['policyManager.buyerLock = BuyerLock', eq(await pm.buyerLock(), c.BuyerLock)]);
+  checks.push(['buyerLock.policyManager = PolicyManager', eq(await buyerLock.policyManager(), c.PolicyManager)]);
+  checks.push(['BuyerLock associated with USDC', await isAssociated(c.BuyerLock, d.usdc.tokenId)]);
+}
 
 for (const [name, ok] of checks) console.log(`${ok ? 'OK  ' : ok === undefined ? '??  ' : 'FAIL'} ${name}`);
 
@@ -52,5 +59,12 @@ console.log('PolicyManager');
 console.log(`  fees held ${fmt((await usdc.balanceOf(c.PolicyManager)) as bigint)} USDC, lock window ${await pm.lockWindow()} s, claim grace ${await pm.claimGrace()} s`);
 console.log('Escrow');
 console.log(`  USDC held ${fmt((await usdc.balanceOf(c.Escrow)) as bigint)}, max payment window ${await escrow.maxPaymentWindow()} s`);
+if (buyerLock && c.BuyerLock) {
+  console.log('BuyerLock');
+  console.log(
+    `  USDC held ${fmt((await usdc.balanceOf(c.BuyerLock)) as bigint)} (accounted ${fmt(await buyerLock.accounted())}), ` +
+      `max lock ${await pm.maxLockBps()} bps, review period ${await buyerLock.reviewPeriod()} s`,
+  );
+}
 
 if (checks.some(([, ok]) => ok !== true)) process.exitCode = 1;

@@ -1,7 +1,7 @@
 # Deploying Taint Zero to Hedera testnet
 
 This guide takes you from nothing to the v2 contracts, live and wired on Hedera testnet (chain 296):
-`AttestationVerifier`, three `InsurancePool`s, `PolicyManager` and `Escrow`. It ends with a deployment file the agent
+`AttestationVerifier`, three `InsurancePool`s, `PolicyManager`, `Escrow` and `BuyerLock`. It ends with a deployment file the agent
 builders can use. Run every command in PowerShell from `packages/contracts` unless a step says otherwise.
 
 **Who does what**
@@ -117,6 +117,9 @@ $env:POOL_MAX_TOTAL_USDC="1000"; $env:POOL_MAX_PER_TRADE_USDC="100"
 | `POOL_MAX_TOTAL_USDC` | 1000 | Max cover each pool may have reserved in total |
 | `POOL_MAX_PER_TRADE_USDC` | 100 | Max cover each pool may reserve for one policy |
 | `MAX_PAYMENT_WINDOW_SECONDS` | 7200 | Latest payment deadline a seller may set at `lock` |
+| `MAX_LOCK_BPS` | 3000 | Highest buyer lock an offer may ask for (30% of the trade) |
+| `REVIEW_PERIOD_SECONDS` | 1209600 | How long a buyer review stays open (14 days); use a few minutes for a demo |
+| `VERIFIER_ADDRESS` | empty | Reuse this deployed `AttestationVerifier` instead of deploying one (it must trust the evidence service's signer and be owned by the deployer). The evidence service's `.env` then needs no change. |
 
 With the evidence service running (it gives the attester address), deploy:
 
@@ -125,10 +128,10 @@ npm run deploy
 ```
 
 The script:
-1. Deploys `AttestationVerifier`, three `InsurancePool`s, `PolicyManager` and `Escrow`.
-2. Wires them together: verifier consumers, pools → PolicyManager, PolicyManager → Escrow and the recovery agent.
+1. Deploys `AttestationVerifier` (or reuses `VERIFIER_ADDRESS`), three `InsurancePool`s, `PolicyManager`, `Escrow` and `BuyerLock`.
+2. Wires them together: verifier consumers, pools → PolicyManager, PolicyManager → Escrow, BuyerLock and the recovery agent.
 3. Registers the three insurers with their pools and margins.
-4. Associates all five USDC-holding contracts with USDC.
+4. Associates all six USDC-holding contracts with USDC.
 5. Writes `deployments/hedera-testnet.json` and `deployments/abi/`.
 
 The v1 record stays in `deployments/v1/`.
