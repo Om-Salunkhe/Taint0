@@ -181,6 +181,24 @@ assert.deepEqual(
   { m: 1, b: 90, q: 13 },
 );
 
+// A short read of a busy account, newest first (as YONO lists it): the verification browser copied only the rows back
+// to 3 days ago. Days before the oldest row are unknown, not quiet; and of two credits today, the first listed is the
+// newest, so today's balance is 10,320.81, not 8,415.81.
+const short = evaluate('pass_sbi', { tradeId, amountInr: 100 }, proof({
+  account_number: '30987654321',
+  account_holder_name: 'A',
+  row_1: `${fmt(0)} UPI/CR/412300009001/FRIEND 1,905.00 Cr 10,320.81`,
+  row_2: `${fmt(0)} UPI/CR/412300009002/FRIEND 1,905.00 Cr 8,415.81`,
+  row_3: `${fmt(2)} UPI/DR/412300009003/SHOP/YESB/upi -100.00 6,510.81`,
+  row_4: `${fmt(2)} UPI/CR/412300009004/FRIEND 3,810.00 Cr 6,610.81`,
+  row_5: `${fmt(3)} UPI/DR/412300009005/SHOP/YESB/upi -10.00 2,800.81`,
+}), now);
+assert.deepEqual(
+  { b: short.riskFeatures?.statement.burstSharePct, q: short.riskFeatures?.statement.quietDays },
+  { b: 70, q: 1 },
+  'inflow is 7,620 of the 10,320.81 balance today; only day 1 of the 4 days read had no transaction',
+);
+
 // Busy account: 15 rows all inside the window → rows don't cover 14 days → no risk numbers.
 const busyRows = Object.fromEntries(
   Array.from({ length: 15 }, (_, i) => [`row_${i + 1}`, `${fmt(0)} UPI/DR/4123000${String(10000 + i)}/SHOP 10.00 ${(20000 - i * 10).toFixed(2)}`]),

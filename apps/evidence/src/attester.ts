@@ -174,21 +174,31 @@ const SALARY = /salary|\bsal\b|payroll/i;
  * - balanceMultiple: lowest end-of-day balance ÷ trade amount, rounded down to 0, 1, 2, 5 or 10.
  * - burstSharePct: non-salary credits of the last 3 days as a share of today's balance, 0–100 in steps of 10.
  *   Salary is left out: a monthly salary after a quiet fortnight is not the rented-mule pattern.
- * - quietDays: days of the last `STATEMENT_DAYS` (IST) with no transaction.
+ * - quietDays: days of the last `STATEMENT_DAYS` (IST), from the oldest row read, with no transaction.
  */
 export function riskNumbers(rows: StatementRow[], minBalance: number, amountInr: number, now = new Date()) {
   const ratio = amountInr > 0 ? minBalance / amountInr : 0;
   const balanceMultiple = [10, 5, 2, 1].find((m) => ratio >= m) ?? 0;
   const ordered = [...rows].sort((a, b) => a.at.getTime() - b.at.getTime());
-  const current = ordered.at(-1)?.balance ?? 0;
+  // Today's balance is the newest row's. Rows carry a date, not a time, so several can share the latest day: the newest
+  // of those is the first one listed when the table runs newest first (as YONO's does), else the last one.
+  const latest = ordered.at(-1)?.at.getTime();
+  const sameDay = rows.filter((r) => r.at.getTime() === latest);
+  const newestFirst = rows.length < 2 || rows[0]!.at.getTime() >= rows.at(-1)!.at.getTime();
+  const current = (newestFirst ? sameDay[0] : sameDay.at(-1))?.balance ?? 0;
   const since = now.getTime() - 3 * 24 * 3600_000;
   const burst = ordered
     .filter((r) => r.direction === 'credit' && r.at.getTime() >= since && !SALARY.test(r.description))
     .reduce((s, r) => s + r.amount, 0);
   const burstSharePct = current > 0 ? Math.min(100, Math.round((burst / current) * 10) * 10) : 0;
-  const window = new Set(Array.from({ length: STATEMENT_DAYS }, (_, i) => istDay(new Date(now.getTime() - i * 24 * 3600_000))));
+  // Quiet days count only days the rows read actually cover. A short read (fewer rows than asked for) shows just the
+  // newest part of the window: days before its oldest row are unknown, not quiet.
+  const oldestDay = ordered.length ? istDay(ordered[0]!.at) : istDay(now);
+  const window = new Set(
+    Array.from({ length: STATEMENT_DAYS }, (_, i) => istDay(new Date(now.getTime() - i * 24 * 3600_000))).filter((d) => d >= oldestDay),
+  );
   const active = new Set(ordered.map((r) => istDay(r.at)).filter((d) => window.has(d)));
-  return { balanceMultiple, burstSharePct, quietDays: STATEMENT_DAYS - active.size };
+  return { balanceMultiple, burstSharePct, quietDays: window.size - active.size };
 }
 
 // ---- rules ----

@@ -96,7 +96,11 @@ export function rowShape(raw: string | undefined): string {
 
 /** Fills missing directions from consecutive balances: a balance that rose by the amount was a credit. */
 export function fillDirections(rows: StatementRow[]): StatementRow[] {
-  const ordered = [...rows].sort((a, b) => a.at.getTime() - b.at.getTime());
+  // Oldest first. A table listed newest first (as YONO's is) is reversed before sorting, so rows that share a date also
+  // end up oldest first: rows carry a date, not a time.
+  const ordered = [...rows];
+  if (ordered.length > 1 && ordered[0]!.at > ordered[ordered.length - 1]!.at) ordered.reverse();
+  ordered.sort((a, b) => a.at.getTime() - b.at.getTime());
   return ordered.map((r, i) => {
     if (r.direction || r.balance === undefined) return r;
     const prev = ordered[i - 1]?.balance;
