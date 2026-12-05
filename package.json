@@ -11,6 +11,6 @@
         "build:web": "bun --filter @taintzero/web build",
         "start": "bun --filter @taintzero/web start",
         "web:start": "bun --filter @taintzero/web start",
-        "start:web": "bun --filter @taintzero/web start",
+        "start:web": "bun --filter @taintzero/web start"
     }
 }
