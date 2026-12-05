@@ -20,6 +20,9 @@ redeploying.
 | InsurancePool, Vanguard | [`0x9C1AE7fC178184cEE2D6708BeA831C9698E19342`](https://hashscan.io/testnet/contract/0x9C1AE7fC178184cEE2D6708BeA831C9698E19342) | `VANGUARD_POOL_ADDRESS` |
 | InsurancePool, Alpha | [`0x76D311EeE680Bce37EADc28C2ca2cf7d9D8d2ca1`](https://hashscan.io/testnet/contract/0x76D311EeE680Bce37EADc28C2ca2cf7d9D8d2ca1) | `ALPHA_POOL_ADDRESS` |
 
+HCS topics (created 2026-12-05, only the six agents can post): requests `0.0.11742929`, quotes `0.0.11742931`,
+decisions `0.0.11742934`, evidence `0.0.11742937`. They are prefilled in `apps/agents/.env.example`.
+
 Settings: margins 10 / 20 / 5 bps and stop lines 60 / 75 / 85% (Sentinel / Vanguard / Alpha); each pool max 1,000 USDC
 total and 100 USDC per trade; lock window 30 min; claim grace 3 days; max payment window 2 h. The attester is
 `0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6` (unchanged from v1). The v1 contracts in
