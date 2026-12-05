@@ -124,8 +124,15 @@ bun run typecheck
 The agents follow [docs/CONTRACTS_V3.md](../../docs/CONTRACTS_V3.md). Each offer signs a `lockBps` set by code from the
 buyer's risk group (`pricing.lockBpsByGroup`: safe 10%, balanced 20%, thin and mule 30%); the policy takes the highest.
 The buyer's agent releases an unused lock once the cover period and claim grace end, and withdraws anything credited to
-it (`BUYER_LOCK_ADDRESS`). Not built yet: the review's `openReview` / `proposeForfeit` with a team member's approval,
-insurers banning a buyer only on `Forfeited` (today any paid claim does), and pricing that counts the lock.
+it (`BUYER_LOCK_ADDRESS`).
+
+- **Prices count the lock.** It pays the first part of a claim, so the pool risks only the cover above it.
+- **The buyer's review.** A claim opens one on BuyerLock. A team member can open one without a claim
+  (`POST /reviews/:id/open`) or approve a forfeit (`POST /reviews/:id/forfeit`, `{ approvedBy, reason }`): the
+  recovery agent proposes it with the evidence's hash, and the team owner confirms it with `BuyerLock.confirmForfeit`
+  before the deadline. Past the deadline the agent closes it as returned. Reasons stay in the agents' store.
+- **Cleared buyers come back.** Insurers refuse a buyer with a `Forfeited` trade, an open review, or a claim with no
+  verdict; a buyer whose claim ended `Returned` may trade again, priced higher (`clearedClaimPdFactor`).
 
 ## Plan features
 
@@ -142,8 +149,17 @@ Added for [docs/PLAN.md](../../docs/PLAN.md):
   `GET /listings/:id`; `GET /matches?amountUsdc=&coverPct=&coverHours=` → up to three buyers with risk group and an
   indicative fee.
 
-Not built: starting a trade from a listing with another buyer's wallet (the buyer agent has one wallet), the buyer's
-matching fee, notifications, and the [buyer lock](../../docs/BUYER_LOCK_INTERFACE.md), which waits for the contracts.
+- **Matched buyers trade from their own wallet.** Listings need `buyerWallet`; `POST /matches/:listingId/trade`
+  `{ amountUsdc, coverHours, coverPct? }` starts the trade at the buyer's price. The pass, the escrow and the lock use
+  that wallet; calls only it can make (markPaymentStarted, refundOnMismatch, withdrawBuyer) are left to the buyer.
+- **Paid auto-match and notifications.** A listed buyer pays `matching.feeUsd` over x402 at `POST /auto-match`
+  `{ listingId }` on the x402 server (`FRAUD_PORT`), to `MATCHING_FEE_ACCOUNT`; the buyer agent can pay for its own
+  wallet with `POST /listings/:id/auto-match`. Sellers put USDC on offer (`POST /offers`
+  `{ amountUsdc, coverHours, coverPct }`), and the agent starts a trade with the best paid listing. The buyer is told
+  at each step (`notifications` on the listing, and `notifyUrl`, https only).
+- **The dispute letter is the seller's.** `GET /recovery/:id` and `GET /trades/:id` leave it out; `POST
+  /recovery/:id/letter` `{ signedAt, signature }` returns it for a fresh signature of `letterMessage` (src/letter.ts) by the
+  seller's wallet.
 
 ## API
 

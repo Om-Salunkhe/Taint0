@@ -43,6 +43,7 @@ import {
   pdStart,
   startingRateBps,
 } from './pricing.js';
+import { buyerStanding } from './review.js';
 import { insurerSystemPrompt } from './prompts.js';
 import { quoteDomain, signQuote, type OfferStatement } from './quote.js';
 import type { Store } from './store.js';
@@ -57,7 +58,7 @@ export interface InsurerDeps {
   hedera: Client;
   llm: OpenAI;
   /** Contract reads and calls: checking a posted claim was paid, reading a policy's state, closing ended policies. */
-  chain: Pick<Chain, 'claimSucceeded' | 'close' | 'getPolicy' | 'claimGrace' | 'marginOwed' | 'withdrawMargin'>;
+  chain: Pick<Chain, 'claimSucceeded' | 'close' | 'getPolicy' | 'claimGrace' | 'marginOwed' | 'withdrawMargin' | 'reviewOf'>;
   /** Resolves the seller's account to the EVM address the quote names. */
   mirror: Pick<Mirror, 'evmAddress'>;
   /** Alpha only: buys Vanguard's fraud check over x402. */
@@ -184,7 +185,9 @@ export class Insurer {
     if (!p.groups.includes(group)) return refuse(`${p.name} doesn't cover group ${group} (${label})`);
     const paused = store.pausedUntil(key);
     if (paused) return refuse(`Paused until ${new Date(paused.until).toISOString().slice(11, 16)} UTC: ${paused.reason}`);
-    if (store.anyClaimAgainst(st.buyerId)) return refuse('A claim was paid on this buyer before');
+    // Earlier trades: a confirmed fraud or an open review refuses; a cleared claim is priced higher below.
+    const standing = await buyerStanding(store, this.d.chain, st.buyerId);
+    if (!standing.ok) return refuse(standing.reason);
     if (store.isFlagged(key, st.buyerId)) return refuse('Buyer is on our fraud list');
 
     let pool: PoolView;
@@ -204,6 +207,12 @@ export class Insurer {
     const start = pdStart(group, p, cfg.pricing);
     let pd = learnedPd(start, record.policies, record.claims, cfg.pricing.priorWeight);
     if (signals.ageVerified) pd *= cfg.pricing.ageVerifiedPdFactor;
+    if (standing.cleared > 0) {
+      pd *= cfg.pricing.clearedClaimPdFactor;
+      trace.add('earlier claim cleared', { cleared: standing.cleared, pdFactor: cfg.pricing.clearedClaimPdFactor });
+    }
+    // The lock exists only with the BuyerLock contract; it is set by risk group, never by the model.
+    const lockBps = cfg.contracts.buyerLock ? cfg.pricing.lockBpsByGroup[group] : 0;
     const excess = this.excessChance();
     const exLoss = excessLoss(excess.now, cfg.pricing);
     const approval = store.approvalFor(key, req.tradeId);
@@ -219,7 +228,7 @@ export class Insurer {
         reservedMicro: pool.reservedMicro,
         stopLinePct: p.stopLinePct,
       });
-      const startBps = startingRateBps({ pd, lgd: cfg.pricing.lgd, rCap: p.rCap, utilization: pool.utilization, marginBps: p.marginBps, coverPct, excessLoss: exLoss, coverSeconds: req.coverSeconds, durationBaseDays: cfg.pricing.durationBaseDays });
+      const startBps = startingRateBps({ pd, lgd: cfg.pricing.lgd, rCap: p.rCap, utilization: pool.utilization, marginBps: p.marginBps, coverPct, excessLoss: exLoss, coverSeconds: req.coverSeconds, durationBaseDays: cfg.pricing.durationBaseDays, lockBps });
       const { lo, hi } = band(startBps, p.bandPct);
       const coverInr = (amountInr * coverPct) / 100;
       const closed =
@@ -335,7 +344,7 @@ export class Insurer {
       const shareBps = Math.min(level.capacityBps, Math.max(1, o.maxSharePct * 100));
       if (shareBps !== o.maxSharePct * 100) trace.add('share cut to pool limits', { coverPct: o.coverPct, asked: o.maxSharePct * 100, now: shareBps });
       // The lock follows the buyer's risk group and is set by code, never by the model.
-      offers.push({ coverPct: o.coverPct, feeBps: fee.feeBps, shareBps, startRateBps: Math.round(level.startBps), lockBps: cfg.pricing.lockBpsByGroup[group] });
+      offers.push({ coverPct: o.coverPct, feeBps: fee.feeBps, shareBps, startRateBps: Math.round(level.startBps), lockBps });
     }
     if (dropped.length) trace.add('offers dropped by code', dropped);
     if (!offers.length) return refuse(dropped[0] ?? 'No offer survived the checks');
@@ -567,7 +576,7 @@ export class Insurer {
     if (this.persona.pauseAfterPayoutMinutes > 0) {
       store.pause(key, Date.now() + this.persona.pauseAfterPayoutMinutes * 60_000, `paid a claim on ${e.tradeId}`);
     }
-    if (this.persona.fraudCheck === 'sell' && policy.buyerId) store.flag(key, policy.buyerId, `claim paid on ${e.tradeId}`);
+    // No permanent flag here: the buyer's review on BuyerLock decides (see review.ts).
   }
 
   /**

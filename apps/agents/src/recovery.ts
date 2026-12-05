@@ -47,6 +47,17 @@ export interface RecoveryCase {
 
 const OPEN: RecoveryCase['phase'][] = ['letter_ready', 'letter_failed'];
 
+/**
+ * The buyer's review (BuyerLock): what the team decided and why. The reasons stay here; only their hash goes on-chain,
+ * and a forfeit still needs the team owner to confirm it on BuyerLock before the deadline.
+ */
+export interface ReviewRecord {
+  tradeId: string;
+  steps: { action: 'open' | 'propose_forfeit' | 'finalize'; approvedBy?: string; reason?: string; evidenceHash?: string; tx?: string; at: string; note: string }[];
+}
+
+const evidenceHashOf = (x: unknown) => keccak256(toUtf8Bytes(JSON.stringify(x)));
+
 export class Recovery {
   private readonly opening = new Set<string>();
 
@@ -55,7 +66,7 @@ export class Recovery {
       cfg: Config;
       store: Store;
       evidence: EvidenceClient;
-      chain: Pick<Chain, 'claimSucceeded' | 'writeOff'>;
+      chain: Pick<Chain, 'claimSucceeded' | 'writeOff' | 'reviewOf' | 'openReview' | 'proposeForfeit' | 'finalizeReview'>;
       hedera: Client;
       llm: OpenAI;
       log: (line: string) => void;
@@ -301,6 +312,78 @@ export class Recovery {
     }
     this.save(after);
     return after;
+  }
+
+  reviewRecord(tradeId: string) {
+    return this.d.store.workflow<ReviewRecord>('review', tradeId);
+  }
+
+  private saveStep(tradeId: string, step: ReviewRecord['steps'][number]) {
+    const r = this.reviewRecord(tradeId) ?? { tradeId, steps: [] };
+    this.d.store.saveWorkflow('review', tradeId, { ...r, steps: [...r.steps, step] });
+    this.d.log(`[recovery] ${tradeId} review: ${step.note}`);
+  }
+
+  /** The review as the team sees it: the on-chain verdict and the steps taken, with their reasons. */
+  async review(tradeId: string) {
+    let onChain: Awaited<ReturnType<Chain['reviewOf']>> | { error: string };
+    try {
+      onChain = await this.d.chain.reviewOf(tradeId);
+    } catch (err) {
+      onChain = { error: (err as Error).message };
+    }
+    return { tradeId, onChain, steps: this.reviewRecord(tradeId)?.steps ?? [] };
+  }
+
+  /**
+   * A team member opens a review of a trade that has no claim, with the evidence for it: the buyer's lock is held until
+   * a verdict. A claim opens one by itself. Once per trade, while the lock is still held.
+   */
+  async openReview(tradeId: string, approvedBy: string, reason: string) {
+    const at = new Date().toISOString();
+    const evidenceHash = evidenceHashOf({ tradeId, action: 'open', reason, approvedBy, at });
+    const tx = await this.d.chain.openReview(tradeId, evidenceHash);
+    this.saveStep(tradeId, { action: 'open', approvedBy, reason, evidenceHash, tx, at, note: `review opened (${tx})` });
+    return this.review(tradeId);
+  }
+
+  /**
+   * A team member approves a forfeit (the buyer is shown to be part of the fraud): the recovery agent proposes it, with
+   * the evidence pack's hash when there is a claim. The team owner confirms it on BuyerLock before the deadline;
+   * otherwise the review ends returned.
+   */
+  async proposeForfeit(tradeId: string, approvedBy: string, reason: string) {
+    const at = new Date().toISOString();
+    const evidenceHash = evidenceHashOf({ tradeId, action: 'forfeit', packHash: this.get(tradeId)?.packHash, reason, approvedBy, at });
+    const tx = await this.d.chain.proposeForfeit(tradeId, evidenceHash);
+    this.saveStep(tradeId, {
+      action: 'propose_forfeit',
+      approvedBy,
+      reason,
+      evidenceHash,
+      tx,
+      at,
+      note: `forfeit proposed (${tx}); the team owner confirms it with BuyerLock.confirmForfeit before the deadline`,
+    });
+    return this.review(tradeId);
+  }
+
+  /** Closes reviews past their deadline as returned (not proven means returned). Run every minute. */
+  async sweepReviews(nowS = Math.floor(Date.now() / 1000)) {
+    const ids = new Set([
+      ...this.d.store.workflows<RecoveryCase>('recovery').map((c) => c.tradeId),
+      ...this.d.store.workflows<ReviewRecord>('review').map((r) => r.tradeId),
+    ]);
+    for (const tradeId of ids) {
+      try {
+        const v = await this.d.chain.reviewOf(tradeId);
+        if (v.state !== 'Pending' || nowS <= v.deadline) continue;
+        const tx = await this.d.chain.finalizeReview('recovery', tradeId);
+        this.saveStep(tradeId, { action: 'finalize', tx, at: new Date().toISOString(), note: `review deadline passed with no confirmed forfeit: returned to the buyer (${tx})` });
+      } catch (err) {
+        if (!(err instanceof ContractsNotReady)) this.d.log(`[recovery] ${tradeId} review sweep: ${(err as Error).message}`);
+      }
+    }
   }
 
   /**

@@ -46,7 +46,8 @@ worked out a starting rate from your formula:
   chance of a paid claim × (share not recovered up to 100% + extra-hold loss above 100%) + a charge for how much of
   your pool the cover ties up + your margin.
 The starting rates already include the cover length: up to ${c.pricing.durationBaseDays} days costs the base rate, longer cover is
-charged in proportion, so don't add for length again.
+charged in proportion, so don't add for length again. They also count the buyer's lock, which pays the
+first part of any claim, so don't lower them for it again.
 Your job is to judge what the formula can't see and decide: which cover levels to offer and the fee for each, or refuse.
 
 ${STYLE[key](p, c).replace(/\n/g, ' ')}

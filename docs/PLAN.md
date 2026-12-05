@@ -37,16 +37,16 @@ The earlier one-firm design with Treasury and Actuary agents is discarded.
 ### B. Matching
 
 4. The matching agent searches using the buyer's verified bank history. **Built**
-5. Seller sees possible buyers with price, risk group and fee. **Built**. Starting a trade with the picked buyer's
-   wallet still needs **Agents**; the screen needs **App**.
+5. Seller sees possible buyers with price, risk group and fee, and starts a trade with one, in that buyer's own
+   wallet. **Built**; the screen needs **App**.
 6. Seller can also share the trade link to find a buyer. **App**
-7. A buyer may pay a fee to have the agent find a match and complete the trade, and is notified. **Agents**
+7. A buyer may pay a fee (x402) to have the agent match a seller's offer and start the trade, and is notified. **Built**
 
 ### C. Quoting
 
 8. The selected buyer gets a trade pass tied to that trade and seller. **Built**
 9. Insurers post offers or refuse within 30 seconds: cover level, fee and reason. **Built**
-10. Offers also state the buyer lock. **Agents, Contracts**
+10. Offers also state the buyer lock, and prices count it. **Built**
 11. Seller chooses the cover level before locking, or a fixed rule chooses. **Built**; the screen needs **App**.
 
 ### D. Locking and payment
@@ -58,7 +58,7 @@ The earlier one-firm design with Treasury and Actuary agents is discarded.
 
 ### E. Release
 
-16. Buyer receives the unlocked USDC; the rest stays locked. Today the buyer gets 100%. **Contracts**
+16. Buyer receives the unlocked USDC; the rest stays locked. **Built** (contracts v3)
 17. Insurer margin is credited, the rest of the premium goes to its pool, and cover starts. **Built**
 
 ### F. Payment problems
@@ -72,16 +72,17 @@ The earlier one-firm design with Treasury and Actuary agents is discarded.
 ### G. No freeze
 
 18. After the cover period plus the claim grace (3 days now), the policy closes. **Built**
-19. The buyer's locked USDC is released. **Contracts, Agents**
+19. The buyer's locked USDC is released. **Built**
 
 ### H. Freeze
 
 20. Seller proves the hold (Demo Bank for now). **Built**
 21. Payout is the smaller of the amount held and the cover. **Built**
-22. It comes from the buyer's lock first, then the pool. **Contracts**
-23. Only the seller sees and downloads the dispute letter. **App, Agents**
-24. Hold lifted: seller repays, the buyer first and then the pool. Pool repayment is **Built**; buyer repayment needs
-    **Contracts**.
+22. It comes from the buyer's lock first, then the pool. **Built**
+23. Only the seller sees and downloads the dispute letter: the API needs the seller's wallet signature. **Built**; the
+    screen needs **App**.
+24. Hold lifted: seller repays, the buyer first and then the pool. **Built**. The buyer's review decides whether the
+    buyer's part goes back to the buyer or to the pools; a team member approves a forfeit and the owner confirms it.
 25. Money not recovered: write-off proposed, then confirmed by the team. **Built**
 
 ## 4. Pricing

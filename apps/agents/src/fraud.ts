@@ -13,6 +13,7 @@ import type { Config, Pricing } from './config.js';
 import { verifyPass, verifyRisk, type EvidenceClient } from './evidence.js';
 import { rawHex } from './keys.js';
 import type { Signals } from './messages.js';
+import type { Matcher } from './matching.js';
 import type { Store } from './store.js';
 
 export interface FraudResult {
@@ -44,7 +45,7 @@ export function fraudScore(s: Signals, flagged: boolean, p: Pick<Pricing, 'muleB
 export const usdToMicro = (price: string) => BigInt(Math.round(Number(price.replace(/[$\s]/g, '')) * 1_000_000));
 
 /** Vanguard's paid endpoint: POST /fraud-check { tradeId } behind x402. */
-export function fraudServer(d: { cfg: Config; store: Store; evidence: EvidenceClient; log: (line: string) => void }) {
+export function fraudServer(d: { cfg: Config; store: Store; evidence: EvidenceClient; log: (line: string) => void; matcher?: Pick<Matcher, 'get' | 'markFeePaid'> }) {
   const { cfg } = d;
   const persona = cfg.insurers.vanguard;
   if (!persona.fraudCheckPriceUsd) throw new Error('config: vanguard.fraudCheckPriceUsd is required to sell the fraud check');
@@ -57,9 +58,28 @@ export function fraudServer(d: { cfg: Config; store: Store; evidence: EvidenceCl
   const app = express();
   app.use(express.json());
   app.get('/health', (_req, res) => void res.json({ ok: true }));
+  const matching = d.matcher && cfg.matchingFeeAccount ? { matcher: d.matcher, payTo: cfg.matchingFeeAccount } : undefined;
+  // The auto-match checks the listing before any payment is asked for.
+  app.post('/auto-match', (req, res, next) => {
+    if (!matching) return void res.status(503).json({ error: { code: 'MATCHING_FEE_OFF' } });
+    const listingId = typeof req.body?.listingId === 'string' ? req.body.listingId : '';
+    const l = /^[A-Za-z0-9_-]{1,64}$/.test(listingId) ? matching.matcher.get(listingId) : undefined;
+    if (!l) return void res.status(404).json({ error: { code: 'UNKNOWN_LISTING' } });
+    if (l.status !== 'listed' || l.autoMatch) return void res.status(409).json({ error: { code: 'NOT_OPEN', message: l.autoMatch ? 'fee already paid' : `listing is ${l.status}` } });
+    next();
+  });
   app.use(
     paymentMiddleware(
       {
+        ...(matching
+          ? {
+              'POST /auto-match': {
+                accepts: { scheme: 'exact' as const, price: cfg.matching.feeUsd, network, payTo: matching.payTo },
+                description: 'Taint Zero matching agent: find a seller for one listed buyer and start the trade',
+                mimeType: 'application/json',
+              },
+            }
+          : {}),
         'POST /fraud-check': {
           accepts: { scheme: 'exact', price: persona.fraudCheckPriceUsd, network, payTo: cfg.accounts.vanguard.id },
           description: "Vanguard's fraud check for one Taint Zero trade",
@@ -69,6 +89,14 @@ export function fraudServer(d: { cfg: Config; store: Store; evidence: EvidenceCl
       resource,
     ),
   );
+  app.post('/auto-match', async (req, res) => {
+    try {
+      const l = await matching!.matcher.markFeePaid(req.body.listingId, {});
+      res.json({ listingId: l.listingId, autoMatch: l.autoMatch });
+    } catch (err) {
+      res.status(409).json({ error: { code: 'NOT_OPEN', message: (err as Error).message } });
+    }
+  });
   app.post('/fraud-check', async (req, res) => {
     const tradeId = typeof req.body?.tradeId === 'string' ? req.body.tradeId : '';
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(tradeId)) return void res.status(400).json({ error: { code: 'BAD_TRADE_ID' } });
@@ -98,6 +126,45 @@ export function fraudServer(d: { cfg: Config; store: Store; evidence: EvidenceCl
     }
   });
   return app;
+}
+
+/** The buyer agent's side of the matching fee: pays the x402 server's POST /auto-match from the buyer's account. */
+export class MatchingFeePayer {
+  private readonly fetchPaid: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  private readonly http: x402HTTPClient;
+
+  constructor(
+    private readonly cfg: Config,
+    private readonly store: Store,
+  ) {
+    const buyer = cfg.accounts.buyer;
+    const network = `hedera:${cfg.network}` as const;
+    const signer = createClientHederaSigner(buyer.id, PrivateKey.fromStringECDSA(rawHex(buyer.key)), { network });
+    const client = new x402Client()
+      .register('hedera:*', new ClientScheme(signer))
+      .setSpendControls({ allowedAssets: [{ network, asset: cfg.usdcTokenId, maxAmountPerPayment: usdToMicro(cfg.matching.feeUsd).toString() }] });
+    this.fetchPaid = wrapFetchWithPayment(fetch, client);
+    this.http = new x402HTTPClient(client);
+  }
+
+  async pay(listingId: string): Promise<{ transaction?: string; priceMicro: string }> {
+    const res = await this.fetchPaid(`${this.cfg.fraudCheckUrl}/auto-match`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ listingId }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) throw new Error(`auto-match returned ${res.status}`);
+    let transaction: string | undefined;
+    try {
+      transaction = this.http.getPaymentSettleResponse((n) => res.headers.get(n)).transaction || undefined;
+    } catch {
+      transaction = undefined;
+    }
+    const priceMicro = usdToMicro(this.cfg.matching.feeUsd).toString();
+    this.store.saveX402({ payer: this.cfg.accounts.buyer.id, payee: this.cfg.matchingFeeAccount ?? '', tradeId: listingId, amountMicro: priceMicro, txId: transaction });
+    return { transaction, priceMicro };
+  }
 }
 
 /** Alpha's side: pays Vanguard through x402 and returns the result with the settlement transaction. */

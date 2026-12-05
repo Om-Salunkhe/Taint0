@@ -4,7 +4,7 @@
 import { Wallet } from 'ethers';
 import { attesterInfo, evaluate, matchPayment, type VerifiedProof } from '../../evidence/src/attester.js';
 import type { EvidenceProof, TradeEvidence } from '../../evidence/src/types.js';
-import type { Chain, PolicyView } from '../src/chain.js';
+import type { Chain, PolicyView, ReviewView } from '../src/chain.js';
 import { loadFileConfig, ROLES, type Config, type Role } from '../src/config.js';
 import { attestationHash, riskHash } from '../src/evidence.js';
 import type { RequestMsg } from '../src/messages.js';
@@ -198,6 +198,8 @@ export function fakeChain() {
   const policies = new Map<string, Partial<PolicyView>>();
   const none: PolicyView = { status: 'None', seller: '', buyer: '', lockDeadline: 0, startedAt: 0, endsAt: 0, cover: 0n, claimPaid: 0n, writtenOff: false };
   const failNext = new Map<string, string>();
+  /** BuyerLock verdicts per trade; None when not set. */
+  const reviews = new Map<string, ReviewView>();
   let n = 0;
   const call = (fn: string) => async (...args: unknown[]) => {
     calls.push({ fn, args });
@@ -222,6 +224,10 @@ export function fakeChain() {
     close: call('close'),
     repay: call('repay'),
     marginOwed: async () => 0n,
+    reviewOf: async (tradeId: string) => reviews.get(tradeId) ?? { state: 'None' as const, deadline: 0 },
+    openReview: call('openReview'),
+    proposeForfeit: call('proposeForfeit'),
+    finalizeReview: call('finalizeReview'),
     lockedOf: async () => ({ amount: 0n, releasableAt: 0 }),
     releaseLocked: call('releaseLocked'),
     buyerOwed: async () => 0n,
@@ -233,7 +239,7 @@ export function fakeChain() {
     claimGrace: async () => 3 * 86_400,
     coverDurationRange: async () => ({ min: 3_600, max: 90 * 86_400 }),
   };
-  return { chain: chain as unknown as Chain, calls, paidClaims, policies, failNext, called: (fn: string) => calls.filter((c) => c.fn === fn) };
+  return { chain: chain as unknown as Chain, calls, paidClaims, policies, failNext, reviews, called: (fn: string) => calls.filter((c) => c.fn === fn) };
 }
 
 /** Waits until `check` holds (background steps run on promises and timers), or fails after `ms`. */

@@ -55,7 +55,22 @@ export const BUYER_LOCK_ABI = [
   'function withdrawBuyer(address to)',
   'function lockedOf(string tradeId) view returns (uint256 amount, uint64 releasableAt)',
   'function buyerOwed(address buyer) view returns (uint256)',
+  'function reviewOf(string tradeId) view returns (uint8 state, uint64 deadline, bytes32 proposedEvidence)',
+  'function openReview(string tradeId, bytes32 evidenceHash)',
+  'function proposeForfeit(string tradeId, bytes32 evidenceHash)',
+  'function finalizeReview(string tradeId)',
 ];
+
+/** BuyerLock's verdict on a trade (enum Disposition). */
+export const REVIEW_STATES = ['None', 'Pending', 'Returned', 'Forfeited'] as const;
+export type ReviewState = (typeof REVIEW_STATES)[number];
+export interface ReviewView {
+  state: ReviewState;
+  /** Unix seconds; 0 when no review was ever opened. */
+  deadline: number;
+  /** Evidence hash of a forfeit waiting for the team owner, or undefined. */
+  proposed?: string;
+}
 
 export const POOL_ABI = ['function getPoolMetrics() view returns (uint256 balance, uint256 reserved)'];
 
@@ -291,6 +306,26 @@ export class Chain {
   /** The buyer takes what BuyerLock has credited to it, to its own wallet. */
   withdrawBuyer() {
     return this.send(this.buyerLock('buyer').withdrawBuyer(this.wallet('buyer').address, this.gas('policy')));
+  }
+
+  async reviewOf(tradeId: string): Promise<ReviewView> {
+    const [state, deadline, proposed] = (await this.buyerLock().reviewOf(tradeId)) as [bigint, bigint, string];
+    return { state: REVIEW_STATES[Number(state)] ?? 'None', deadline: Number(deadline), ...(/^0x0+$/.test(proposed) ? {} : { proposed }) };
+  }
+
+  /** The recovery agent opens a review of a trade with no claim (once per trade), with the evidence's hash. */
+  openReview(tradeId: string, evidenceHash: string) {
+    return this.send(this.buyerLock('recovery').openReview(tradeId, evidenceHash, this.gas('policy')));
+  }
+
+  /** The recovery agent proposes a forfeit; the team owner confirms it on BuyerLock before the deadline. */
+  proposeForfeit(tradeId: string, evidenceHash: string) {
+    return this.send(this.buyerLock('recovery').proposeForfeit(tradeId, evidenceHash, this.gas('policy')));
+  }
+
+  /** After the review deadline anyone may close it as returned: not proven means returned. */
+  finalizeReview(role: Role, tradeId: string) {
+    return this.send(this.buyerLock(role).finalizeReview(tradeId, this.gas('policy')));
   }
 
   async poolMetrics(pool: string): Promise<{ balance: bigint; reserved: bigint }> {

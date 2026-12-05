@@ -5,9 +5,10 @@ import { Matcher, rankMatches, type Listing } from '../src/matching.js';
 import type { Pools } from '../src/pools.js';
 import { fitSale } from '../src/premium.js';
 import { durationFactor, startingRateBps } from '../src/pricing.js';
-import { chooseCover, type Candidate } from '../src/seller.js';
+import { chooseCover, type Candidate, type Seller } from '../src/seller.js';
+import type { Buyer } from '../src/buyer.js';
 import { upiPaymentUri } from '../src/upi.js';
-import { evidenceStub, memoryStore, ROWS, signedTrade, testConfig } from './helpers.js';
+import { evidenceStub, fakeChain, memoryStore, ROWS, signedTrade, testConfig } from './helpers.js';
 
 const cfg = testConfig();
 const day = 86_400;
@@ -51,8 +52,10 @@ const listing = (listingId: string, extra: Partial<Listing> = {}): Listing => ({
   listingId,
   amountInr: 1_000,
   pricePaisePerUsdc: 10_000,
+  buyerWallet: '0x' + '11'.repeat(20),
   status: 'listed',
   proof: { id: 'p', url: 'u' },
+  notifications: [],
   group: 'A',
   expiresAt: 2_000,
   ...extra,
@@ -68,7 +71,7 @@ const ranked = rankMatches(
     listing('proving', { status: 'proving' }),
   ],
   { amountUsdc: 5, coverPct: 100, nowS: 1_000, maxFeeBps: 100 },
-  (l) => ({ insurer: 'sentinel', feeBps: fees[l.group!] }),
+  (l) => ({ insurer: 'sentinel', feeBps: fees[l.group!], lockBps: 0 }),
   () => 0,
 );
 assert.deepEqual(ranked.map((m) => m.listingId), ['pays-more', 'safe'], 'best price after the fee first; unusable listings left out');
@@ -79,11 +82,13 @@ const scripted: Parameters<typeof evidenceStub>[1] = [];
 const stub = evidenceStub(trades, scripted);
 const store = memoryStore();
 const pools = { view: async () => ({ balanceMicro: 100_000_000n, reservedMicro: 0n, utilization: 0, source: 'account' }) } as unknown as Pools;
-const matcher = new Matcher({ cfg, store, evidence: stub as unknown as EvidenceClient, pools, log: () => {} });
+const contracts = fakeChain();
+const noTrades = { startTrade: async () => { throw new Error('not in this test'); } } as unknown as Buyer;
+const matcher = new Matcher({ cfg, store, evidence: stub as unknown as EvidenceClient, pools, chain: contracts.chain, buyer: noTrades, seller: { setCoverChoice: () => ({}) } as unknown as Seller, log: () => {} });
 const at = new Date().toISOString();
 const proof = { id: 'x', tradeId: 'x', check: 'pass_sbi' as const, status: 'success' as const, verificationUrl: 'https://verify.invalid/p', createdAt: at, updatedAt: at, pass: true };
 scripted.push(proof);
-const { listingId } = await matcher.register({ amountInr: 500, pricePaisePerUsdc: 10_000 });
+const { listingId } = await matcher.register({ amountInr: 500, pricePaisePerUsdc: 10_000, buyerWallet: '0x' + '22'.repeat(20) });
 assert.equal(stub.started.at(-1)!.body.check, 'pass_sbi');
 trades.set(listingId, signedTrade(listingId, 500, ROWS.salaried, '30123456790'));
 await matcher.finish(listingId);
@@ -93,7 +98,7 @@ const found = await matcher.matches({ amountUsdc: 5, coverPct: 100, coverSeconds
 assert.deepEqual(found.map((m) => [m.listingId, m.group, m.fee.insurer]), [[listingId, 'A', 'alpha']]);
 assert.equal(JSON.stringify(found).includes(matcher.get(listingId)!.buyerId!), false, 'the private buyer ID stays private');
 scripted.push({ ...proof, pass: false });
-const bad = await matcher.register({ amountInr: 500, pricePaisePerUsdc: 10_000 });
+const bad = await matcher.register({ amountInr: 500, pricePaisePerUsdc: 10_000, buyerWallet: '0x' + '22'.repeat(20) });
 await matcher.finish(bad.listingId);
 assert.equal(matcher.get(bad.listingId)!.status, 'rejected');
 

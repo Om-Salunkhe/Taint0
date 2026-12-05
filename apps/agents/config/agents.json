@@ -16,6 +16,7 @@
     "muleQuietDays": 10,
     "ageVerifiedPdFactor": 0.5,
     "durationBaseDays": 7,
+    "clearedClaimPdFactor": 2,
     "lockBpsByGroup": { "A": 1000, "B": 2000, "C": 3000, "D": 3000 },
     "feeFloorBps": 10,
     "feeCapBps": 1000
@@ -97,6 +98,7 @@
     "markPaymentStartedLeadMinutes": 5,
     "markPaymentStartedExtensionMinutes": 15
   },
+  "matching": { "feeUsd": "$0.05", "listingHours": 24 },
   "recovery": {
     "replyWindowDays": 20,
     "reminderDays": [5, 10, 15]

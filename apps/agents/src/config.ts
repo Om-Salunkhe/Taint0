@@ -68,6 +68,8 @@ export const Pricing = z.object({
   /** Cover up to this many days costs the base rate; longer cover is charged in proportion to its length. */
   durationBaseDays: z.number().positive(),
   /** Buyer lock by risk group, in basis points of the trade; the contracts cap it at maxLockBps (3000). */
+  /** PD multiplier for a buyer whose earlier claim ended `Returned` (cleared): allowed back, priced higher. */
+  clearedClaimPdFactor: z.number().min(1),
   lockBpsByGroup: z.object({
     A: z.number().int().min(0).max(3000),
     B: z.number().int().min(0).max(3000),
@@ -123,6 +125,12 @@ export const FileConfig = z.object({
     /** Minutes `markPaymentStarted` adds to the deadline (Escrow's rule). */
     markPaymentStartedExtensionMinutes: z.number().int().min(0),
   }),
+  matching: z.object({
+    /** The fee a buyer pays (x402, USDC) to have the matching agent find a seller and start the trade. */
+    feeUsd: z.string().regex(/^\$\d+(\.\d{1,6})?$/),
+    /** How long a buyer's listing is trusted before a new bank proof is needed. */
+    listingHours: z.number().positive(),
+  }),
   recovery: z.object({
     replyWindowDays: z.number().int().positive(),
     reminderDays: z.array(z.number().int().positive()),
@@ -177,6 +185,8 @@ const EnvSchema = z.object({
   VANGUARD_POOL_ADDRESS: optionalAddress,
   ALPHA_POOL_ADDRESS: optionalAddress,
   BUYER_LOCK_ADDRESS: optionalAddress,
+  /** Hedera account that receives matching fees. Unset: the paid auto-match is off. */
+  MATCHING_FEE_ACCOUNT: entityId.optional().or(z.literal('').transform(() => undefined)),
   AGENTS_DATA_FILE: z.string().min(1),
 });
 
@@ -201,6 +211,7 @@ export interface Config extends FileConfig {
   apiHost: string;
   apiToken?: string;
   sellerUpi?: { vpa: string; name?: string };
+  matchingFeeAccount?: string;
   insurerModel: string;
   recoveryModel: string;
   jsonRpcUrl: string;
@@ -269,6 +280,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiPort: e.API_PORT,
     apiHost: e.API_HOST,
     apiToken: e.API_TOKEN,
+    matchingFeeAccount: e.MATCHING_FEE_ACCOUNT,
     sellerUpi: e.SELLER_UPI_ID ? { vpa: e.SELLER_UPI_ID, name: e.SELLER_UPI_NAME || undefined } : undefined,
     insurerModel: e.INSURER_MODEL,
     recoveryModel: e.RECOVERY_MODEL,
