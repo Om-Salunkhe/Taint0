@@ -10,7 +10,7 @@ import { INSURERS, type Config, type InsurerKey } from './config.js';
 import { EvidenceError } from './evidence.js';
 import { hashscan } from './hedera.js';
 import type { Insurer } from './insurer.js';
-import type { Matcher } from './matching.js';
+import type { Listing, Matcher } from './matching.js';
 import type { DecisionMsg, EvidenceMsg, QuoteMsg, RequestMsg } from './messages.js';
 import type { Pools } from './pools.js';
 import type { Recovery } from './recovery.js';
@@ -122,6 +122,17 @@ export function apiServer(d: {
       return shown;
     }),
   );
+  // Every listing, newest first, without the private buyer ID.
+  app.get(
+    '/listings',
+    wrap(() =>
+      store
+        .workflows<Listing>('listing')
+        .map(({ buyerId: _private, ...shown }) => shown)
+        .sort((a, b) => b.listingId.localeCompare(a.listingId)),
+    ),
+  );
+
   app.get(
     '/matches',
     wrap((req) => {
@@ -236,6 +247,60 @@ export function apiServer(d: {
         approvals: store.approvals(30),
         topics: Object.fromEntries(Object.entries(cfg.topics).map(([k, t]) => [k, { id: t, link: hashscan(cfg.network, 'topic', t) }])),
         contracts: { ready: !!(cfg.contracts.escrow && cfg.contracts.policyManager) },
+      };
+    }),
+  );
+
+  // The settings in config/agents.json a trade form needs: cover levels, the seller's rules, the buyer lock by risk
+  // group and each insurer's terms. Contract values (cover length range, pool caps, balances, debt) are not here: the
+  // web app reads those from the contracts themselves.
+  app.get(
+    '/config',
+    wrap(() => ({
+      network: cfg.network,
+      chainId: cfg.chainId,
+      token: { symbol: 'USDC', tokenId: cfg.usdcTokenId, decimals: 6 },
+      contractsReady: !!(cfg.contracts.escrow && cfg.contracts.policyManager),
+      coverLevels: cfg.pricing.coverTiers,
+      /** The price grows for cover longer than this. */
+      durationBaseDays: cfg.pricing.durationBaseDays,
+      quoteWindowSeconds: cfg.quoteWindowSeconds,
+      seller: cfg.seller,
+      escrow: cfg.escrow,
+      feeBps: { floor: cfg.pricing.feeFloorBps, cap: cfg.pricing.feeCapBps },
+      lockBpsByGroup: cfg.pricing.lockBpsByGroup,
+      groups: cfg.pricing.groups,
+      insurers: INSURERS.map((k) => {
+        const p = cfg.insurers[k];
+        return {
+          key: k,
+          name: p.name,
+          ens: p.ens,
+          style: p.style,
+          groups: p.groups,
+          tiersByGroup: p.tiersByGroup,
+          stopLinePct: p.stopLinePct,
+          perTradeLimitInr: p.perTradeLimitInr,
+          approvalAboveInr: p.approvalAboveInr,
+        };
+      }),
+      recovery: cfg.recovery,
+      models: { insurer: cfg.insurerModel, recovery: cfg.recoveryModel },
+      sellerUpiConfigured: !!cfg.sellerUpi,
+      /** The bounds `POST /trades` accepts. */
+      tradeLimits: { maxAmountInr: 10_000_000, maxAmountUsdc: 1_000_000, maxCoverHours: 24 * 365 },
+    })),
+  );
+
+  // Who the buyer and seller agents are on Hedera. Balances, debt and the buyer lock's credit live in the contracts;
+  // the web app reads them there.
+  app.get(
+    '/accounts',
+    wrap(() => {
+      const account = (id: string, evmAddress: string) => ({ accountId: id, evmAddress, link: hashscan(cfg.network, 'account', id) });
+      return {
+        buyer: account(cfg.accounts.buyer.id, d.buyer.wallet),
+        seller: { ...account(cfg.accounts.seller.id, d.seller.wallet), upiConfigured: !!cfg.sellerUpi },
       };
     }),
   );

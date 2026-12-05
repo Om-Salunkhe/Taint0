@@ -2,17 +2,15 @@
 
 import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { ExternalLink, Lock } from "lucide-react";
 import { ErrorState, Skeleton } from "@taintzero/ui";
-import { useAppKitAccount } from "@reown/appkit/react";
-import type { PoolOverviewResponse, PoolRiskCap } from "@taintzero/types";
+import type { PoolInsurerRow, PoolOverviewResponse } from "@taintzero/types";
 import { usePoolOverview } from "@/lib/queries/pool";
-import { PoolDepositCard } from "./PoolDepositCard";
 import { usdc } from "./format";
 
 export function PoolView() {
   const reduceMotion = useReducedMotion();
-  const { address } = useAppKitAccount();
-  const { data, isLoading, isError, refetch } = usePoolOverview(address);
+  const { data, isLoading, isError, error, refetch } = usePoolOverview();
 
   return (
     <motion.div
@@ -22,47 +20,44 @@ export function PoolView() {
       className="mx-auto w-full max-w-7xl space-y-6"
     >
       <header className="space-y-1.5">
-        <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
-          Underwriter pool
-        </h1>
+        <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">Insurer pools</h1>
         <p className="text-muted max-w-2xl text-sm">
-          Deposit USDC into the shared balance sheet behind every Sentinel,
-          Vanguard and Alpha policy. You earn a share of seller premiums; claims
-          are paid from the pool.
+          Each insurer has its own pool contract on Hedera. A policy reserves cover in the pools that took a share of it;
+          fees flow in, and proven holds are paid out. Balances and caps are read live from the contracts.
         </p>
       </header>
 
       {isLoading ? (
         <PoolSkeleton />
       ) : isError || !data ? (
-        <ErrorState
-          title="Pool unavailable"
-          message="Could not load pool data from the agents."
-          onRetry={() => void refetch()}
-        />
+        <ErrorState title="Pools not available" message={error?.message ?? "No data."} onRetry={() => void refetch()} />
       ) : (
         <>
           <PoolStats pool={data} />
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
-            <section className="border-tint/[0.08] bg-surface space-y-4 rounded-2xl border p-4 sm:p-6 lg:col-span-7">
+            <section className="border-tint/[0.08] bg-surface space-y-4 rounded-2xl border p-4 sm:p-6 lg:col-span-8">
               <div>
-                <h2 className="text-foreground text-sm font-semibold sm:text-base">
-                  Risk caps
-                </h2>
+                <h2 className="text-foreground text-sm font-semibold sm:text-base">Per insurer</h2>
                 <p className="text-muted mt-1 text-xs">
-                  Each insurer stops quoting at its stop line, so the pool is
-                  never fully committed.
+                  The pool contract refuses new cover past its stop line, so a pool is never fully promised.
                 </p>
               </div>
-              <ul className="space-y-4">
-                {data.riskCaps.map((cap) => (
-                  <RiskCapRow key={cap.insurer} cap={cap} />
+              <ul className="space-y-5">
+                {data.insurers.map((row) => (
+                  <InsurerRow key={row.key} row={row} network={data.network} />
                 ))}
               </ul>
             </section>
-            <div className="lg:sticky lg:top-24 lg:col-span-5">
-              <PoolDepositCard pool={data} address={address} />
-            </div>
+            <aside className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6 lg:col-span-4">
+              <div className="text-foreground flex items-center gap-2 text-sm font-semibold">
+                <Lock className="text-muted h-4 w-4" /> Deposits
+              </div>
+              <p className="text-muted text-xs leading-relaxed">
+                {data.depositsOpen
+                  ? "Deposits are open."
+                  : "Not available yet. Each pool contract only lets its owner deposit or withdraw today; outside deposits (staking) are a later build step. No return is promised."}
+              </p>
+            </aside>
           </div>
         </>
       )}
@@ -71,80 +66,82 @@ export function PoolView() {
 }
 
 function PoolStats({ pool }: { pool: PoolOverviewResponse }) {
+  const t = pool.totals;
+  const agentsDown = "agents not reachable";
   const tiles = [
+    { label: "In the pools", value: `${usdc(t.balanceUsdc)} USDC`, sub: `${usdc(t.promisedUsdc)} USDC promised to live cover` },
+    { label: "Promised", value: `${t.utilizationPct}%`, sub: "of the pools' balance" },
     {
-      label: "Total deposits",
-      value: `${usdc(pool.totalDepositsUsdc)} USDC`,
-      sub: `${usdc(pool.reservedUsdc)} reserved for cover`,
+      label: "Fees earned",
+      value: t.feesEarnedUsdc === null ? "—" : `${usdc(t.feesEarnedUsdc)} USDC`,
+      sub: t.totalPolicies === null ? agentsDown : `${t.totalPolicies} policies`,
     },
     {
-      label: "Utilization",
-      value: `${pool.utilizationPct}%`,
-      sub: "share of pool promised",
-    },
-    {
-      label: "APY",
-      value: `${pool.apyPct}%`,
-      sub: "from last 30d premiums",
-      accent: true,
-    },
-    {
-      label: "Premiums · 30d",
-      value: `${usdc(pool.premiums30dUsdc)} USDC`,
-      sub: `${usdc(pool.claimsPaid30dUsdc)} USDC claims paid`,
+      label: "Claims paid",
+      value: t.claimsPaidUsdc === null ? "—" : `${usdc(t.claimsPaidUsdc)} USDC`,
+      sub: t.activePolicies === null ? agentsDown : `${t.activePolicies} cover periods running`,
     },
   ];
-
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {tiles.map((t) => (
-        <div
-          key={t.label}
-          className="border-tint/[0.08] bg-surface rounded-2xl border p-4"
-        >
-          <p className="text-muted text-xs">{t.label}</p>
-          <p
-            className={`mt-1.5 text-lg font-semibold tabular-nums sm:text-xl ${
-              t.accent ? "text-success-light" : "text-foreground"
-            }`}
-          >
-            {t.value}
-          </p>
-          <p className="text-subtle mt-1 text-[11px]">{t.sub}</p>
+      {tiles.map((x) => (
+        <div key={x.label} className="border-tint/[0.08] bg-surface rounded-2xl border p-4">
+          <p className="text-muted text-xs">{x.label}</p>
+          <p className="text-foreground mt-1.5 text-lg font-semibold tabular-nums sm:text-xl">{x.value}</p>
+          <p className="text-subtle mt-1 text-[11px]">{x.sub}</p>
         </div>
       ))}
     </div>
   );
 }
 
-function RiskCapRow({ cap }: { cap: PoolRiskCap }) {
-  const nearStop = cap.utilizationPct >= cap.stopLinePct * 0.8;
+function InsurerRow({ row, network }: { row: PoolInsurerRow; network: string }) {
+  const used = row.pool?.utilizationPct ?? 0;
+  const stop = row.stopLinePct;
+  const nearStop = stop !== null && used >= stop * 0.8;
   return (
     <li className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-        <span className="text-foreground text-sm font-semibold">{cap.name}</span>
+        <span className="text-foreground text-sm font-semibold">
+          {row.name} <span className="text-muted font-mono text-xs font-normal">{row.ens}</span>
+        </span>
         <span className="text-muted tabular-nums">
-          {cap.utilizationPct}% used · stops at {cap.stopLinePct}% · ₹
-          {cap.perTradeLimitInr.toLocaleString("en-IN")}/trade
+          {row.pool ? `${usdc(row.pool.balanceUsdc)} USDC · ${used}% promised` : `not readable: ${row.poolError ?? "unknown"}`}
+          {stop !== null && ` · stops at ${stop}%`}
         </span>
       </div>
       <div
         className="bg-tint/[0.06] relative h-2 overflow-hidden rounded-full"
         role="meter"
-        aria-label={`${cap.name} utilization`}
-        aria-valuenow={cap.utilizationPct}
+        aria-label={`${row.name} pool promised`}
+        aria-valuenow={used}
         aria-valuemin={0}
         aria-valuemax={100}
       >
-        <div
-          className={`h-full rounded-full ${nearStop ? "bg-warning-light" : "bg-brand"}`}
-          style={{ width: `${Math.min(cap.utilizationPct, 100)}%` }}
-        />
-        <div
-          className="bg-danger-light absolute top-0 h-full w-0.5"
-          style={{ left: `${cap.stopLinePct}%` }}
-          aria-hidden
-        />
+        <div className={`h-full rounded-full ${nearStop ? "bg-warning-light" : "bg-brand"}`} style={{ width: `${Math.min(used, 100)}%` }} />
+        {stop !== null && <div className="bg-danger-light absolute top-0 h-full w-0.5" style={{ left: `${stop}%` }} aria-hidden />}
+      </div>
+      <div className="text-muted flex flex-wrap justify-between gap-2 text-[11px] tabular-nums">
+        <span>
+          {row.limits
+            ? `Caps: ${usdc(row.limits.maxPerTradeUsdc)} USDC per policy share · ${usdc(row.limits.maxTotalUsdc)} USDC in total`
+            : "Caps: not readable"}
+        </span>
+        <span>
+          {row.feesEarnedUsdc === null || row.claimsPaidUsdc === null
+            ? "Fees and claims: agents not reachable"
+            : `Fees ${usdc(row.feesEarnedUsdc)} · claims ${usdc(row.claimsPaidUsdc)} USDC`}
+        </span>
+        {row.pool?.source === "contract" && (
+          <a
+            href={`https://hashscan.io/${network}/contract/${row.pool.poolId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-brand-muted hover:text-brand inline-flex items-center gap-1"
+          >
+            Contract <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
       </div>
     </li>
   );
@@ -158,10 +155,7 @@ function PoolSkeleton() {
           <Skeleton key={i} className="h-24 rounded-2xl" />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <Skeleton className="h-64 rounded-2xl lg:col-span-7" />
-        <Skeleton className="h-80 rounded-2xl lg:col-span-5" />
-      </div>
+      <Skeleton className="h-64 rounded-2xl" />
     </div>
   );
 }

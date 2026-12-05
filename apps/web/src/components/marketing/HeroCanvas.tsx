@@ -685,10 +685,10 @@ export function HeroCanvas({ onOpenVideoModal }: HeroCanvasProps) {
                 variants={fadeUpVariants}
                 className="text-muted md:text-base-plus mt-5 max-w-md text-sm leading-relaxed font-light sm:mt-8 sm:text-base"
               >
-                Per-trade freeze cover for P2P trades. A governed underwriting
-                firm prices buyer bank risk mathematically under on-chain
-                guardrails, pays out in seconds if a lien hits, and recovers
-                frozen funds.
+                Per-trade cover against bank holds for P2P trades. Three AI
+                insurers price the buyer's proven bank risk and compete for the
+                trade; if a hold hits, the pools pay the cover and a recovery
+                agent works to get the money released.
               </motion.p>
 
               <motion.div

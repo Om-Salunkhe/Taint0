@@ -1,95 +1,66 @@
-// Mock of the agents API pool view (apps/agents/src/pools.ts) plus simulated
-// deposits. Swap for the agents API once the InsurancePool contract is live.
-
 import { NextResponse } from "next/server";
-import type { PoolOverviewResponse, PoolPosition } from "@taintzero/types";
-import { MOCK_POOL, type MockPoolStake } from "@/lib/mock/data";
-import type { PoolActionInput } from "@/lib/queries/pool";
+import type { InsurerKey, PoolInsurerRow, PoolOverviewResponse } from "@taintzero/types";
+import { toAgentsDashboard, type RawAgentsResponse } from "@/lib/adapters/agents";
+import { agentsFetch } from "@/server/agents";
+import { DEPLOYMENT, INSURER_KEYS, poolOnChain, settle } from "@/server/contracts";
 
 export const dynamic = "force-dynamic";
 
-const YEAR_MS = 365 * 24 * 3600 * 1000;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const sum = (xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
 
-/** Premiums are what LPs earn: annualise the last 30 days over current deposits. */
-function apyPct(): number {
-  if (MOCK_POOL.totalDepositsUsdc <= 0) return 0;
-  return round2(
-    ((MOCK_POOL.premiums30dUsdc * 12) / MOCK_POOL.totalDepositsUsdc) * 100,
-  );
-}
+/**
+ * The three insurer pools. Balances and caps are read from the pool contracts, so this page works while the agents
+ * are down; fees earned, claims paid and policy counts are the agents' records and are null without them.
+ */
+export async function GET() {
+  const [pools, agents] = await Promise.all([
+    Promise.all(INSURER_KEYS.map((k) => settle(poolOnChain(k)))),
+    settle(agentsFetch<RawAgentsResponse>("/agents").then(toAgentsDashboard)),
+  ]);
+  const dashboard = agents.value;
 
-function earned(stake: MockPoolStake, now: number): number {
-  const accrued =
-    (stake.depositedUsdc * apyPct() * (now - stake.since)) / 100 / YEAR_MS;
-  return stake.settledEarnedUsdc + accrued;
-}
+  const insurers: PoolInsurerRow[] = INSURER_KEYS.map((key: InsurerKey, i) => {
+    const onChain = pools[i]!;
+    const p = onChain.value;
+    const view = dashboard?.insurers.find((x) => x.key === key);
+    return {
+      key,
+      name: view?.name ?? key[0]!.toUpperCase() + key.slice(1),
+      ens: DEPLOYMENT.insurers[key]?.ens ?? view?.ens ?? "",
+      pool: p && {
+        balanceUsdc: p.balanceUsdc,
+        promisedUsdc: p.reservedUsdc,
+        utilizationPct: p.balanceUsdc > 0 ? round1((p.reservedUsdc / p.balanceUsdc) * 100) : 0,
+        source: "contract",
+        poolId: DEPLOYMENT.pools[key],
+      },
+      poolError: onChain.error,
+      stopLinePct: p?.stopLinePct ?? null,
+      limits: p && { maxTotalUsdc: p.maxTotalUsdc, maxPerTradeUsdc: p.maxPerTradeUsdc },
+      feesEarnedUsdc: view?.scorecard.feesEarnedUsdc ?? null,
+      claimsPaidUsdc: view?.scorecard.claimsPaidUsdc ?? null,
+    };
+  });
 
-function positionOf(address: string | null): PoolPosition | null {
-  const stake = address ? MOCK_POOL.stakes[address.toLowerCase()] : undefined;
-  if (!stake) return null;
-  return {
-    depositedUsdc: round2(stake.depositedUsdc),
-    earnedUsdc: round2(earned(stake, Date.now())),
-    sharePct: round2((stake.depositedUsdc / MOCK_POOL.totalDepositsUsdc) * 100),
+  const readable = insurers.flatMap((r) => (r.pool ? [r.pool] : []));
+  const balanceUsdc = readable.reduce((s, p) => s + p.balanceUsdc, 0);
+  const promisedUsdc = readable.reduce((s, p) => s + p.promisedUsdc, 0);
+  const body: PoolOverviewResponse = {
+    network: DEPLOYMENT.network,
+    agentsAvailable: !!dashboard,
+    totals: {
+      balanceUsdc,
+      promisedUsdc,
+      utilizationPct: balanceUsdc > 0 ? round1((promisedUsdc / balanceUsdc) * 100) : 0,
+      feesEarnedUsdc: sum(insurers.map((r) => r.feesEarnedUsdc)),
+      claimsPaidUsdc: sum(insurers.map((r) => r.claimsPaidUsdc)),
+      activePolicies: dashboard?.totals.activePolicies ?? null,
+      totalPolicies: dashboard?.totals.totalPolicies ?? null,
+    },
+    insurers,
+    // InsurancePool.deposit/withdraw are onlyOwner (packages/contracts); staking is PLAN build step 4.
+    depositsOpen: false,
   };
-}
-
-function overview(address: string | null): PoolOverviewResponse {
-  const { totalDepositsUsdc, reservedUsdc } = MOCK_POOL;
-  return {
-    totalDepositsUsdc: round2(totalDepositsUsdc),
-    reservedUsdc,
-    utilizationPct: round2((reservedUsdc / totalDepositsUsdc) * 100),
-    apyPct: apyPct(),
-    premiums30dUsdc: MOCK_POOL.premiums30dUsdc,
-    claimsPaid30dUsdc: MOCK_POOL.claimsPaid30dUsdc,
-    riskCaps: MOCK_POOL.riskCaps,
-    position: positionOf(address),
-  };
-}
-
-export async function GET(request: Request) {
-  const address = new URL(request.url).searchParams.get("address");
-  return NextResponse.json(overview(address));
-}
-
-export async function POST(request: Request) {
-  const body = (await request.json().catch(() => null)) as PoolActionInput | null;
-  const amount = Number(body?.amountUsdc);
-  if (!body?.address || !(amount > 0)) {
-    return NextResponse.json({ error: "Invalid pool request" }, { status: 400 });
-  }
-
-  const key = body.address.toLowerCase();
-  const now = Date.now();
-  const stake = MOCK_POOL.stakes[key] ?? {
-    depositedUsdc: 0,
-    settledEarnedUsdc: 0,
-    since: now,
-  };
-
-  if (body.action === "withdraw") {
-    // Reserved cover can't leave: only the unreserved part of the pool is withdrawable.
-    const free = MOCK_POOL.totalDepositsUsdc - MOCK_POOL.reservedUsdc;
-    if (amount > stake.depositedUsdc || amount > free) {
-      return NextResponse.json(
-        { error: "Amount exceeds your withdrawable balance" },
-        { status: 400 },
-      );
-    }
-  }
-
-  const delta = body.action === "deposit" ? amount : -amount;
-  MOCK_POOL.stakes[key] = {
-    depositedUsdc: stake.depositedUsdc + delta,
-    settledEarnedUsdc: earned(stake, now),
-    since: now,
-  };
-  MOCK_POOL.totalDepositsUsdc += delta;
-
-  return NextResponse.json(overview(body.address));
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+  return NextResponse.json(body);
 }

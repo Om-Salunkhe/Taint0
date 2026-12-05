@@ -10,10 +10,10 @@ reads it from that owner:
 
 | Fact | Owner | Read it from |
 | --- | --- | --- |
-| Money, policies, escrow, claims, debt, pool balances and limits | Contracts on Hedera testnet (`packages/contracts`) | Chain reads, or the agents API that reads them |
+| Money, policies, escrow, claims, debt, pool balances and limits | Contracts on Hedera testnet (`packages/contracts`) | Chain reads (the web app's `src/server/contracts.ts`, from `deployments/`) |
 | Bank facts (balance, UPI payments, holds) | Evidence service (`apps/evidence`), as signed EIP-712 attestations | Evidence API, verified against the pinned attester |
 | Prices, quotes, cover choice, matching, recovery | Agents (`apps/agents`) and their HCS topics | Agents HTTP API (`:4200`) and the topics |
-| Pricing settings, personas, cover levels, limits | `apps/agents/config/agents.json` and contract settings | Agents API; never copied into the UI |
+| Pricing settings, personas, cover levels, agent limits | `apps/agents/config/agents.json` | Agents API `GET /config`; never copied into the UI |
 | Shared TypeScript shapes for the UI | `packages/types` | Import `@taintzero/types` |
 
 Rules that follow from this:
@@ -35,7 +35,7 @@ Rules that follow from this:
 
 | Path | What it is | Port |
 | --- | --- | --- |
-| `apps/web` | Next.js 15 UI. Currently runs on mock route handlers; see its AGENTS.md for the integration plan | 3000 |
+| `apps/web` | Next.js 15 UI over the agents API and the contracts (no mock data); see its AGENTS.md | 3000 |
 | `apps/agents` | Six agents (Sentinel, Vanguard, Alpha insurers; buyer, seller, recovery) and their HTTP API | 4200 (API), 4300 (fraud x402) |
 | `apps/evidence` | Reclaim-based bank proofs; signs attestations | 4000 |
 | `apps/demo-bank` | Labelled test bank used for hold proofs (`hold_demo`) | 4100 |

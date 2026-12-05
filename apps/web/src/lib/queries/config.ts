@@ -1,17 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type { TradeBuilderConfig } from "@taintzero/types";
+import type { TradeConfig } from "@taintzero/types";
+import { getJson } from "./http";
 
-/** Order form config served by the API. Rarely changes, so it is cached for the session. */
-export function useTradeBuilderConfig() {
-  return useQuery<TradeBuilderConfig>({
+/** The order form's settings, from the agents (config/agents.json and the contracts). */
+export function useTradeConfig() {
+  return useQuery<TradeConfig>({
     queryKey: ["trade-config"],
-    queryFn: async () => {
-      const res = await fetch("/api/trade-config");
-      if (!res.ok) throw new Error("Failed to load trade config");
-      return (await res.json()) as TradeBuilderConfig;
-    },
-    staleTime: 5 * 60_000,
+    queryFn: () => getJson("/api/trade-config", "Could not load the trade settings"),
+    staleTime: 60_000,
   });
 }

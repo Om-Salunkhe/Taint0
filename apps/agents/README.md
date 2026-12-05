@@ -152,15 +152,22 @@ the API refuses to start without it. Every route except `GET /health` then needs
 
 | Method | Path | What it does |
 | --- | --- | --- |
-| `POST` | `/trades` | `{ amountInr, amountUsdc, coverHours, buyerName? }` → `{ tradeId, verificationUrl }` (buyer's bank proof) |
+| `GET` | `/config` | The order form's settings from `config/agents.json`: cover levels, `durationBaseDays`, quote window, the seller's rules, fee floor/cap, buyer lock by risk group, each insurer's terms, recovery timing, models, whether the seller's UPI ID is set. Contract values (cover length range, claim grace, pool caps) are not here: read them from the contracts |
+| `GET` | `/accounts` | The buyer's and seller's Hedera account IDs, EVM addresses and HashScan links. Balances, debt and buyer-lock credit live on-chain |
+| `POST` | `/trades` | `{ amountInr, amountUsdc, coverHours, buyerName?, coverPct? }` → `{ tradeId, verificationUrl, amountInr, amountUsdc, reduced }` (buyer's bank proof) |
+| `GET` | `/trades` | `{ buyer, seller }`: every buyer and seller workflow |
 | `GET` | `/trades/:id` | Buyer and seller state, the topic messages for the trade, recovery, trace hashes |
-| `POST` | `/trades/:id/buyer-payment` | `{ utr }` → buyer's payment proof page |
+| `POST` | `/trades/:id/cover` | `{ coverPct }`: the cover level the seller's agent uses (before it decides, or before a requote) |
+| `POST` | `/trades/:id/buyer-payment` | `{ utr? }` → buyer's payment proof page |
 | `POST` | `/trades/:id/seller-payment` | `{ utr? }` → seller's payment proof page |
 | `POST` | `/trades/:id/hold` | `{ utr }` → seller's Demo Bank hold proof page |
 | `POST` | `/trades/:id/seller-approve` | Seller approves a trade above their approval size |
 | `POST` | `/trades/:id/requote` | Seller re-decides with every still-valid quote (after an insurer approval) |
 | `POST` | `/trades/:id/claim` | Retries the claim on a proven hold (after the contracts are set) |
-| `POST` | `/trades/:id/repay` | Seller repays what the claim paid (after the hold is lifted) |
+| `POST` | `/trades/:id/repay` | Seller repays what the claim paid (any time after the claim) |
+| `POST` | `/listings` | `{ amountInr, pricePaisePerUsdc }` → `{ listingId, verificationUrl }` (one bank proof) |
+| `GET` | `/listings`, `/listings/:id` | Buy listings, newest first, without the private buyer ID |
+| `GET` | `/matches` | `?amountUsdc=&coverPct=&coverHours=` → up to three listed buyers with risk group and starting fee |
 | `GET` | `/agents` | Each insurer: settings, live pool, scorecard per risk group, recent quotes; x402 payments; approvals |
 | `GET` | `/traces/:agent/:id` | An insurer's full step list for a trade (its hash is on the quote) |
 | `POST` | `/approvals/:id` | `{ decision: "approve" \| "reject" }`; approving makes the insurer quote again |

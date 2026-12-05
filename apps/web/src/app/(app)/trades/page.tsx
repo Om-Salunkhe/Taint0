@@ -4,11 +4,11 @@ import { TradesHubView } from "@/components/trade/TradesHubView";
 export const metadata: Metadata = {
   title: "Protected Trades & Claims",
   description:
-    "Track covered P2P orders, active Hedera escrow shields, UPI settlement status, and automated bank freeze claim payouts.",
+    "Every trade the buyer's and seller's agents are running: bank checks, quotes, escrow, UPI payment proofs and claims.",
   openGraph: {
     title: "Protected Trades & Claims | Taint Zero",
     description:
-      "Track covered P2P orders, active Hedera escrow shields, UPI settlement status, and automated bank freeze claim payouts.",
+      "Every trade the buyer's and seller's agents are running: bank checks, quotes, escrow, UPI payment proofs and claims.",
   },
 };
 

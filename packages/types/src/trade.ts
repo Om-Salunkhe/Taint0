@@ -1,230 +1,278 @@
-export type TradeSide = "sell" | "buy";
-export type CoverWindowOption = "10m" | "30d" | "90d";
-export type TradeOutcome = "approved" | "blocked" | "pending_review";
-/** The three insurer agents a seller can pick on the order form. */
-export type UnderwriterChoice = "sentinel" | "vanguard" | "alpha";
-/** Tokens an order can be placed in today. */
-export type TradeTokenSymbol = "USDT" | "USDC";
-/** `deduct`: premium comes out of the crypto sold. `separate`: paid from spare wallet balance. */
-export type PremiumSource = "deduct" | "separate";
+// Trades as the agents run them (apps/agents): the buyer's agent proves the buyer's bank account, the insurers quote,
+// the seller's agent insures and locks the USDC, both sides prove the UPI payment, and a proven bank hold pays a claim.
+// The web app's adapter (apps/web/src/lib/adapters/trades.ts) builds these from the agents API; it adds no values.
 
-/** Cover terms the seller picked on /new. Indicative until an insurer quotes. */
-export interface TradeCoverTerms {
-  underwriter: UnderwriterChoice;
-  premiumSource: PremiumSource;
-  premiumPct: number;
-  premiumCrypto: number;
-  /** Share of the sold crypto the buyer leaves locked until cover ends. */
-  buyerLockPct: { min: number; max: number };
-}
+import type { InsurerKey, InsurerStyle, QuoteOfferView, RiskGroup } from "./agents";
 
-/** A zkTLS-verified buyer listing the matching agent found for a sell order. */
-export interface MatchedBuyer {
-  listingId: string;
-  /** Masked, e.g. "Rohan V." — full identity never leaves the bank proof. */
-  displayName: string;
-  bank: string;
-  riskGroup: "Salaried" | "Settled" | "Thin";
-  /** The most the buyer will spend; their bank proof shows the balance covers it. */
-  maxInr: number;
-  passportCode: string;
-  verifiedAgo: string;
-  indicativeFeePct: number;
-}
+/** Whose view of a trade the UI shows. The agents hold both parties' keys; this only picks the actions offered. */
+export type TradeRole = "seller" | "buyer";
 
-export type TradeStatus =
-  | "Awaiting Bank Check"
-  | "Quote Ready"
-  | "Pending Approval"
-  | "Blocked"
-  | "Escrow Locked"
-  | "Payment Verified"
-  | "Settled"
-  | "Claim Paid"
-  | "Cancelled";
+// ---------------------------------------------------------------- order form settings
+// The web app's /api/trade-config composes this from two owners: the agents' `GET /config` (config/agents.json) and
+// the contracts themselves (cover length range, claim grace, pool caps, addresses).
 
-export interface TradeRecord {
-  id: string;
-  side?: TradeSide;
-  sellerId: string;
-  sellerName: string;
-  buyerId?: string;
-  buyer: string;
-  buyerEns: string;
-  amountInr: number;
-  amountUsdt: number;
-  tokenSymbol: TradeTokenSymbol;
-  rate: number;
-  coverWindow: CoverWindowOption;
-  passportCode?: string;
-  outcome?: TradeOutcome;
-  quoteFeePct?: number;
-  quoteFeeInr?: number;
-  quoteSummary?: string;
-  blockReason?: string;
-  utrMasked?: string;
-  status: TradeStatus;
-  action: string;
-  createdAt: number;
-  updated: string;
-  upiId: string;
-  upiReference: string;
-  policyId?: string;
-  claimId?: string;
-  holdId?: string;
-  upiPaid?: boolean;
-  usdtReleased?: boolean;
-  freezeDetected?: boolean;
-  /** Present on sell orders created with cover terms. */
-  cover?: TradeCoverTerms;
-}
-
-export interface QuoteRecord {
-  id: string;
-  tradeId: string;
-  agentEns: string;
-  agentName: string;
-  posture: string;
-  feePct: number;
-  feeInr: number;
-  coverAmountInr: number;
-  expirySeconds: number;
-  reason: string;
-  guardrails: string[];
-  isBestPrice: boolean;
-  status: string;
-  txHash: string;
-}
-
-export interface PolicyRecord {
-  id: string;
-  policyNftId: string;
-  tradeId: string;
-  coveredAmountInr: number;
-  coveredAmountUsdt: number;
-  premiumPaidInr: number;
-  premiumPct: number;
-  underwriters: string[];
-  status: string;
-  coverPeriod: string;
-  expiresAt: number;
-  collateral: string;
-  txHash: string;
-}
-
-export interface ClaimRecord {
-  id: string;
-  policyId: string;
-  tradeId: string;
-  holdId: string;
-  upiReference: string;
-  frozenAmountInr: number;
-  payoutInr: number;
-  timeToPayoutSeconds: number;
-  evidenceHash: string;
-  heldFundsStatus: string;
-  nextDeadline: string;
-  status: string;
-  createdAt: number;
-  txHash: string;
-}
-
-export interface ProofRecord {
-  code: string;
-  label: string;
-  bank: string;
-  holder: string;
-  expiresInDays: number;
-  title: string;
-  subtitle: string;
-  badge: string;
-  badgeTone: "success" | "warning" | "danger";
-  iconText: string;
-  score: number;
-  accountAgeYears: number;
-  seasoningDays: number;
-  hasSalaryCredits: boolean;
-  outflowVelocity24h: number;
-  tier: "Clean Salaried" | "Thin history" | "Mule-like";
-  valid: boolean;
-}
-
-/** One underwriter the seller can pick on the order form. */
-export interface UnderwriterTier {
-  id: UnderwriterChoice;
+export interface InsurerTerms {
+  key: InsurerKey;
   name: string;
-  summary: string;
-  /** Share of the sold crypto the buyer leaves locked until cover ends. */
-  buyerLockPct: { min: number; max: number };
+  ens: string;
+  style: InsurerStyle;
+  groups: RiskGroup[];
+  /** Cover levels the insurer offers per risk group. */
+  tiersByGroup: Partial<Record<RiskGroup, number[]>>;
+  perTradeLimitInr: number;
+  /** Trades above this need a person's approval before this insurer quotes. */
+  approvalAboveInr: number;
+  /** Pool use at which the insurer's agent stops quoting (agents.json). */
+  stopLinePct: number;
+  /** The pool contract's caps (InsurancePool.limits); null when the chain can't be read. */
+  pool: { maxTotalUsdc: number; maxPerTradeUsdc: number; stopLinePct: number } | null;
 }
 
-/** Indicative pricing the order form shows before the insurers quote. */
-export interface CoverPricing {
-  /** Premium as % of the sold crypto, per cover window. */
-  coverWindowPremiumPct: Record<CoverWindowOption, number>;
-  underwriterTiers: UnderwriterTier[];
-}
-
-export interface OrderLimits {
-  sell: { minCrypto: number; maxCrypto: number };
-  buy: { minInr: number; maxInr: number };
-}
-
-export interface SellOrderDefaults {
-  cryptoAmount: number;
-  coverWindow: CoverWindowOption;
-  underwriter: UnderwriterChoice;
-  premiumSource: PremiumSource;
-  upiId: string;
-}
-
-export interface TradeBuilderConfig {
-  network: {
-    name: string;
-    symbol: string;
-    statusLabel: string;
+export interface TradeConfig {
+  network: string;
+  chainId: number;
+  token: { symbol: "USDC"; tokenId: string; decimals: number };
+  contractsReady: boolean;
+  /** Cover as a percent of the trade amount. */
+  coverLevels: number[];
+  /** min/max from PolicyManager (null when the chain can't be read); fees grow past baseDays (agents.json). */
+  coverDuration: { minHours: number | null; maxHours: number | null; baseDays: number };
+  claimGraceHours: number | null;
+  quoteWindowSeconds: number;
+  seller: {
+    maxFeeBps: number;
+    dailyLimitInr: number;
+    approvalAboveInr: number;
+    preferredCoverPct: number;
+    upgradeCoverPct: number;
+    upgradeMaxExtraBps: number;
+    fallbackCoverPct: number;
   };
-  tokens: {
-    id: TradeTokenSymbol;
-    title: string;
-    subtitle: string;
-    badge: string;
-    badgeTone: "success" | "warning" | "danger" | "neutral";
-    iconText: string;
-    /** Agent-priced rate, ₹ per token. */
-    rateInr: number;
-  }[];
-  /** Tokens shown on the form but not tradable yet (rendered disabled). */
-  upcomingTokens: {
-    id: string;
-    /** Indicative market rate, ₹ per token. */
-    rateInr: number;
-    note: string;
-  }[];
-  /** Fiat the buyer can pay in; disabled ones are shown as coming soon. */
-  fiatCurrencies: { value: string; disabled?: boolean; note?: string }[];
-  coverWindows: {
-    value: CoverWindowOption;
-    label: string;
-    badge: string;
-  }[];
-  pricing: CoverPricing;
-  limits: OrderLimits;
-  /** Values the order form opens with. */
-  orderDefaults: {
-    side: TradeSide;
-    buy: { fiatAmount: number };
-    sell: SellOrderDefaults;
+  escrow: {
+    paymentWindowMinutes: number;
+    markPaymentStartedLeadMinutes: number;
+    markPaymentStartedExtensionMinutes: number;
   };
-  protocolMeta: {
-    payoutSlaLabel: string;
-    x402QuoteFeeInr: number;
-    escrowNotice: string;
-    hcsReceiptTx: string;
-    muleRejectionReason: string;
+  feeBps: { floor: number; cap: number };
+  lockBpsByGroup: Record<RiskGroup, number>;
+  groups: Record<RiskGroup, { label: string; pdStart: number }>;
+  insurers: InsurerTerms[];
+  recovery: { replyWindowDays: number; reminderDays: number[] };
+  models: { insurer: string; recovery: string };
+  /** From packages/contracts/deployments. */
+  contracts: {
+    escrow: string;
+    policyManager: string;
+    buyerLock: string;
+    pools: Record<InsurerKey, string>;
   };
-  helpSteps: {
-    title: string;
-    description: string;
-  }[];
+  /** Whether the seller's UPI ID is set, so the payment QR code can be shown. */
+  sellerUpiConfigured: boolean;
+  tradeLimits: { maxAmountInr: number; maxAmountUsdc: number; maxCoverHours: number };
+}
+
+// ---------------------------------------------------------------- trades
+
+/** Where a trade is, from the agents' buyer and seller phases. */
+export type TradeStage =
+  | "bank_check"
+  | "quoting"
+  | "approval"
+  | "escrow"
+  | "payment"
+  | "covered"
+  | "hold"
+  | "claimed"
+  | "repaid"
+  | "closed";
+
+export type StatusTone = "neutral" | "brand" | "success" | "warning" | "danger";
+
+export interface ProofLink {
+  id: string;
+  /** The Reclaim verification page the person signs in on. */
+  url: string;
+  status: string;
+}
+
+export interface TradeQuote {
+  insurer: InsurerKey | null;
+  insurerName: string;
+  ens: string;
+  /** Hedera account ID of the insurer. */
+  account: string;
+  decision: "quote" | "refuse";
+  group: RiskGroup;
+  offers: QuoteOfferView[];
+  /** Unix seconds; signed quotes can't be used after it. */
+  expiresAt?: number;
+  reason: string;
+  traceHash: string;
+  signed: boolean;
+  sequence: number;
+  consensusTs: string;
+}
+
+export interface TradeDecision {
+  outcome: "insured" | "declined";
+  coverPct?: number;
+  chosen: { insurer: InsurerKey | null; insurerName: string; account: string; feeBps: number; shareBps: number }[];
+  /** Fee for the whole cover, bps of the trade, weighted by share. */
+  weightedFeeBps?: number;
+  /** Unix seconds. */
+  endsAt?: number;
+  /** Payment deadline, unix seconds (before any extension). */
+  payBy?: number;
+  reason: string;
+}
+
+export interface TradeEvidence {
+  kind: "pass" | "payment" | "hold" | "recovery";
+  attestationHash: string;
+  holdDate?: number;
+  claimTx?: string;
+  consensusTs: string;
+}
+
+export interface TradeTransaction {
+  kind: string;
+  hash: string;
+  link: string;
+}
+
+export interface TradeTimelineEntry {
+  at: string;
+  who: "buyer" | "seller" | "recovery";
+  text: string;
+}
+
+export interface RecoveryView {
+  phase: "drafting" | "letter_ready" | "letter_failed" | "hold_lifted" | "repaid" | "write_off_proposed";
+  claimTx?: string;
+  packHash: string;
+  letter?: string;
+  replyDeadline: string;
+  reminders: string[];
+  rechecks: { proofId: string; url: string; startedAt: string; status: string; outcome?: "lifted" | "held" | "unclear" }[];
+  writeOff?: { approvedBy: string; at: string; tx?: string; note: string };
+}
+
+/** What the person looking at the trade can do next, by role. */
+export type TradeAction =
+  | "open_bank_proof"
+  | "approve_cover"
+  | "requote"
+  | "set_cover"
+  | "buyer_payment"
+  | "seller_payment"
+  | "report_hold"
+  | "retry_claim"
+  | "repay"
+  | "recheck_hold"
+  | "write_off";
+
+export interface TradeDetail {
+  id: string;
+  status: string;
+  tone: StatusTone;
+  stage: TradeStage;
+  amountInr: number;
+  amountUsdc: number;
+  coverHours: number;
+  buyerName?: string;
+  createdAt: string;
+  buyerPhase?: string;
+  sellerPhase?: string;
+  bankProof?: ProofLink;
+  buyerPaymentProof?: ProofLink;
+  sellerPaymentProof?: ProofLink;
+  holdProof?: ProofLink;
+  /** Last four digits of the UTR the seller entered. */
+  utrLast4?: string;
+  policyCreated: boolean;
+  escrowLocked: boolean;
+  claim?: { tx: string; paidUsdc: number; link: string };
+  repaid?: { tx: string; amountUsdc: number; at: string; link: string };
+  quotes: TradeQuote[];
+  decision?: TradeDecision;
+  evidence: TradeEvidence[];
+  transactions: TradeTransaction[];
+  /** upi:// link for the buyer's payment, while the buyer still has to pay and the seller's UPI ID is set. */
+  upiUri?: string;
+  recovery?: RecoveryView;
+  topicLinks: Record<string, string>;
+  traces: Partial<Record<InsurerKey, string>>;
+  timeline: TradeTimelineEntry[];
+  actions: Record<TradeRole, TradeAction[]>;
+}
+
+export interface TradeSummary {
+  id: string;
+  status: string;
+  tone: StatusTone;
+  stage: TradeStage;
+  amountInr: number;
+  amountUsdc: number;
+  coverPct?: number;
+  createdAt: string;
+  /** Who has to act next, if anyone. */
+  waitingOn?: TradeRole;
+}
+
+export interface TradesListResponse {
+  trades: TradeSummary[];
+}
+
+export interface CreateTradeInput {
+  amountUsdc: number;
+  amountInr: number;
+  coverHours: number;
+  /** Leave out to let the seller's agent choose by its rule. */
+  coverPct?: number;
+  buyerName?: string;
+}
+
+export interface CreateTradeResponse {
+  tradeId: string;
+  /** The buyer's bank proof page. */
+  verificationUrl: string;
+  amountInr: number;
+  amountUsdc: number;
+  /** The sale was cut to leave room for the fees in the seller's balance. */
+  reduced: boolean;
+}
+
+// ---------------------------------------------------------------- buyer listings (the matching agent)
+
+export interface BuyerListing {
+  listingId: string;
+  amountInr: number;
+  pricePaisePerUsdc: number;
+  status: "proving" | "listed" | "rejected";
+  proof: { id: string; url: string };
+  group?: RiskGroup;
+  ageVerified?: boolean;
+  /** Unix seconds. */
+  expiresAt?: number;
+  reason?: string;
+}
+
+export interface CreateListingInput {
+  amountInr: number;
+  pricePaisePerUsdc: number;
+}
+
+export interface CreateListingResponse {
+  listingId: string;
+  verificationUrl: string;
+}
+
+export interface BuyerMatch {
+  listingId: string;
+  pricePaisePerUsdc: number;
+  group: RiskGroup;
+  coverPct: number;
+  /** The formula's starting fee from the cheapest insurer; the real fee comes from the signed quote. */
+  fee: { insurer: InsurerKey; feeBps: number };
+  netPaisePerUsdc: number;
 }

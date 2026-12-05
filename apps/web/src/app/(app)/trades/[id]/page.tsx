@@ -10,7 +10,7 @@ export async function generateMetadata({
   return {
     title: `Trade Room ${id}`,
     description:
-      "Inspect buyer zkTLS passport, competing AI underwriter bids, Hedera escrow custody, and automated bank freeze claim settlement.",
+      "One trade, step by step: the buyer's bank check, the insurers' signed quotes, the escrow and payment proofs, and any claim or recovery.",
   };
 }
 

@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { AgentInfoView } from "@/components/market/AgentInfoView";
 
 export const metadata: Metadata = {
-  title: "Agent Architecture & Guardrails",
+  title: "How the agents work",
   description:
-    "How Treasury, Actuary, and Recovery share authority over one underwriting balance sheet under on-chain Bloxchain guardrails.",
+    "Three competing insurers, the buyer's and seller's agents and a recovery agent: who does what in a protected trade, and what the contracts stop them doing.",
 };
 
 export default function AgentInfoPage() {

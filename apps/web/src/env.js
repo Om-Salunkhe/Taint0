@@ -12,6 +12,10 @@ export const env = createEnv({
     AGENTS_API_URL: z.string().url().default("http://127.0.0.1:4200"),
     /** The agents' API_TOKEN. Needed when the agents API is not on this machine; sent as a bearer token. */
     AGENTS_API_TOKEN: z.string().min(24).optional(),
+    /** Hedera JSON-RPC relay, for reading the contracts (pools, PolicyManager, BuyerLock). */
+    HEDERA_JSON_RPC_URL: z.string().url().default("https://testnet.hashio.io/api"),
+    /** Hedera mirror node, for token balances. */
+    HEDERA_MIRROR_URL: z.string().url().default("https://testnet.mirrornode.hedera.com"),
   },
 
   /**
@@ -32,6 +36,8 @@ export const env = createEnv({
     NODE_ENV: process.env.NODE_ENV,
     AGENTS_API_URL: process.env.AGENTS_API_URL,
     AGENTS_API_TOKEN: process.env.AGENTS_API_TOKEN,
+    HEDERA_JSON_RPC_URL: process.env.HEDERA_JSON_RPC_URL,
+    HEDERA_MIRROR_URL: process.env.HEDERA_MIRROR_URL,
     NEXT_PUBLIC_PROJECT_ID: process.env.NEXT_PUBLIC_PROJECT_ID,
   },
   /**
