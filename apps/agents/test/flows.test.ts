@@ -4,7 +4,7 @@
 // signed by the real evidence-service code.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
 import type { Client } from '@hiero-ledger/sdk';
 import { Interface, Wallet, type InterfaceAbi } from 'ethers';
 import { attesterInfo } from '../../evidence/src/attester.js';
@@ -29,6 +29,7 @@ import {
   ROWS,
   signedTrade,
   testConfig,
+  textResponse,
   until,
   withMismatchedPayment,
   withPaymentAndHold,
@@ -173,16 +174,14 @@ const recovery = new Recovery({
   evidence,
   chain: contracts.chain,
   hedera: {} as Client,
-  anthropic: {
-    beta: {
-      messages: {
-        create: async (params: unknown) => {
-          letters.push(params);
-          return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Dear Branch Manager, ...' }] };
-        },
+  llm: {
+    responses: {
+      create: async (params: unknown) => {
+        letters.push(params);
+        return textResponse('Dear Branch Manager, ...');
       },
     },
-  } as unknown as Anthropic,
+  } as unknown as OpenAI,
   log: () => {},
   publish,
   onHoldLifted: (id) => seller.repay(id),
@@ -195,6 +194,7 @@ const case1 = recovery.get('tz-f1')!;
 assert.equal(case1.phase, 'letter_ready');
 assert.equal(case1.claimTx, holdMsg.claimTx);
 assert.equal(letters.length, 1);
+assert.equal((letters[0] as { store: boolean }).store, false, "the letter's facts are not kept by OpenAI");
 assert.ok(posted('evidence', 'tz-f1').some((m) => m.evidence === 'recovery'), 'the evidence pack hash is posted');
 
 // Reminders ask for a re-check once per date.

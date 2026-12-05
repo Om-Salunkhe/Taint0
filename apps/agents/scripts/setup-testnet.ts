@@ -125,5 +125,5 @@ for (const t of TOPICS) console.log(`  ${t.padEnd(9)} ${topicIds[t]}  https://ha
 console.log(`
 Next:
   1. USDC: each insurer needs some in its account (its pool until InsurancePool exists); Alpha pays for fraud checks from it.
-  2. Claude: run \`ant auth login\` or set ANTHROPIC_API_KEY.
+  2. OpenAI: set OPENAI_API_KEY.
   3. Start apps/evidence (with its Reclaim secret) and apps/demo-bank, then \`bun run start\` here.`);

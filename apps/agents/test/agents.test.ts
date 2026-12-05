@@ -1,8 +1,8 @@
 // The insurer pipeline and the seller's decision end to end, offline: real signed bank proofs (evidence service code),
-// real pricing per cover level, menu signing and verification; Claude replaced by scripted responses; posting
+// real pricing per cover level, menu signing and verification; the model replaced by scripted responses; posting
 // captured, not sent.
 import assert from 'node:assert/strict';
-import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
 import type { Client } from '@hiero-ledger/sdk';
 import { Wallet } from 'ethers';
 import { attesterInfo } from '../../evidence/src/attester.js';
@@ -20,7 +20,7 @@ import { quoteDomain, quoteSigner, signQuote, type QuoteStatement } from '../src
 import { Seller } from '../src/seller.js';
 import {
   evidenceStub,
-  fakeAnthropic,
+  fakeOpenAI,
   fakeChain,
   finalAnswer,
   memoryStore,
@@ -62,7 +62,7 @@ const statementOf = (q: QuoteMsg, insurer: string, tradePaise = '50000'): QuoteS
 });
 
 function insurer(key: InsurerKey, responses: unknown[], extra: { fraudBuyer?: FraudCheckBuyer } = {}) {
-  const fake = fakeAnthropic(responses);
+  const fake = fakeOpenAI(responses);
   const agent = new Insurer({
     cfg,
     key,
@@ -70,7 +70,7 @@ function insurer(key: InsurerKey, responses: unknown[], extra: { fraudBuyer?: Fr
     evidence,
     pools,
     hedera: {} as Client,
-    anthropic: fake.client as unknown as Anthropic,
+    llm: fake.client as unknown as OpenAI,
     chain: contracts.chain,
     mirror,
     log: () => {},
@@ -104,24 +104,28 @@ assert.equal(q1.tradeMicroUsdc, '5600000');
 assert.equal(q1.insurer, cfg.accounts.sentinel.id);
 assert.equal(quoteSigner(quoteDomain(296), statementOf(q1, sentinel.agent.wallet.address), q1.signature!), sentinel.agent.wallet.address, 'one signature over the menu');
 assert.equal(store.trace('sentinel', 'tz-a1')?.hash, q1.traceHash, 'the posted hash is the stored step list');
-// What Claude was asked.
+// What the model was asked.
 const ask = sentinel.fake.requests[0] as {
   model: string;
-  tool_choice: { type: string };
-  output_config: { effort: string; format: { type: string; schema: { properties: { offers: { items: { properties: { coverPct: { enum: number[] } } } } } } } };
-  tools: { name: string }[];
-  system: { text: string }[];
-  messages: { content: string }[];
+  tool_choice: string;
+  reasoning: { effort: string };
+  store: boolean;
+  text: { format: { type: string; strict: boolean; schema: { properties: { offers: { items: { properties: { coverPct: { enum: number[] } } } } } } } };
+  tools: { name: string; strict: boolean }[];
+  instructions: string;
+  input: { content: string }[];
 };
-assert.equal(ask.model, 'claude-haiku-5-5');
-assert.equal(ask.tool_choice.type, 'auto');
-assert.equal(ask.output_config.effort, 'low');
-assert.equal(ask.output_config.format.type, 'json_schema');
-assert.deepEqual(ask.output_config.format.schema.properties.offers.items.properties.coverPct.enum, [80, 100, 150]);
+assert.equal(ask.model, 'gpt-6-luna');
+assert.equal(ask.tool_choice, 'auto');
+assert.equal(ask.reasoning.effort, 'low');
+assert.equal(ask.store, false);
+assert.equal(ask.text.format.type, 'json_schema');
+assert.equal(ask.text.format.strict, true);
+assert.deepEqual(ask.text.format.schema.properties.offers.items.properties.coverPct.enum, [80, 100, 150]);
 assert.deepEqual(ask.tools.map((t) => t.name), ['get_buyer_history', 'get_pool_state', 'get_scorecard']);
-assert.match(ask.system[0].text, /Sentinel/);
-assert.match(ask.system[0].text, /80%, 100%, 150%/);
-const asked = JSON.parse(ask.messages[0].content);
+assert.match(ask.instructions, /Sentinel/);
+assert.match(ask.instructions, /80%, 100%, 150%/);
+const asked = JSON.parse(ask.input[0].content);
 assert.deepEqual(asked.coverLevels.map((l: { coverPct: number; startRateBps: number }) => [l.coverPct, l.startRateBps]), [
   [80, 32.4],
   [100, 38],
@@ -225,7 +229,7 @@ assert.deepEqual(card.byCoverLevel['150%'], { policies: 1, claims: 1 });
 assert.equal(card.claimsPaidUsdc, 5.04, 'pays the smaller of held (22.4 USDC) and cover (8.4 USDC), times its 60% share');
 assert.equal(card.feesEarnedUsdc, 0.015456, '5.6 USDC × 0.46% × 60%');
 assert.ok(store.pausedUntil('sentinel'), 'Sentinel pauses after a payout');
-// The same buyer comes back: refused without asking Claude.
+// The same buyer comes back: refused without asking the model.
 const t2 = signedTrade('tz-a2', 500, ROWS.salaried);
 trades.set(t2.tradeId, t2);
 const again = insurer('sentinel', []);
@@ -237,7 +241,7 @@ assert.equal(again.fake.requests.length, 0);
 const mule = signedTrade('tz-m1', 2000, ROWS.mule, '31111111111');
 trades.set(mule.tradeId, mule);
 const reqMule = requestFor(cfg, mule, '22400000');
-// Vanguard doesn't cover D: refused in code, Claude never asked.
+// Vanguard doesn't cover D: refused in code, the model never asked.
 const v2 = insurer('vanguard', []);
 await v2.agent.onRequest(reqMule, { consensusAt: new Date(), seq: 4 });
 assert.match(lastQuote().reason, /doesn't cover group D/);
@@ -253,7 +257,7 @@ await a2.agent.onRequest(reqMule, { consensusAt: new Date(), seq: 4 });
 const qm = lastQuote();
 assert.equal(qm.decision, 'refuse');
 assert.match(qm.reason, /Fraud check confirms the rented-mule pattern/);
-assert.deepEqual(JSON.parse((a2.fake.requests[0].messages as { content: string }[])[0].content).coverLevels.map((l: { coverPct: number }) => l.coverPct), [80]);
+assert.deepEqual(JSON.parse((a2.fake.requests[0].input as { content: string }[])[0].content).coverLevels.map((l: { coverPct: number }) => l.coverPct), [80]);
 const alphaSteps = store.trace('alpha', 'tz-m1')!.steps.map((s) => (s as { step: string }).step);
 assert.ok(alphaSteps.includes('x402 payment'));
 assert.ok(alphaSteps.includes('refused by code: fraud check confirmed'));

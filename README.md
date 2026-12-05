@@ -140,7 +140,7 @@ Cover above 100% pays only for money held beyond the trade amount, and a claim n
 | **C. Thin**              | Lowest balance 1–2× the trade; no sudden incoming money                     |     4%      |
 | **D. Rented-mule pattern** | Half or more of the balance arrived in the last 3 days, after 10+ quiet days |    25%      |
 
-The insurers use a model (Claude) to move a price inside its band and give a reason. Code checks every offer before it is signed. The buyer and seller agents follow fixed rules with no model, and the recovery agent uses one to judge timing and write letters.
+The insurers use a model (OpenAI's GPT-6 Luna) to move a price inside its band and give a reason. Code checks every offer before it is signed. The buyer and seller agents follow fixed rules with no model, and the recovery agent uses one to judge timing and write letters.
 
 ---
 

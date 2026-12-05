@@ -1,11 +1,11 @@
 // The recovery agent. It starts when a claim is paid: the seller posts the hold with its claim transaction, and the
 // agent checks that transaction on-chain before it opens a case. It builds the evidence pack from the public topics and
-// the evidence service, posts the pack's hash, and has Claude (Opus) draft the seller's letter to the bank for the
+// the evidence service, posts the pack's hash, and has the model draft the seller's letter to the bank for the
 // 20-day reply window. It tracks the deadline: on each reminder date it asks the seller to re-check the hold, and when
 // a re-check shows the hold lifted it asks the seller's agent to repay the pools. It cannot move pool money: a
 // write-off needs a team member's approval through the API, and contract calls run only once the contracts exist.
 
-import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
 import type { Client } from '@hiero-ledger/sdk';
 import { keccak256, toUtf8Bytes } from 'ethers';
 import { ContractsNotReady, type Chain } from './chain.js';
@@ -57,7 +57,7 @@ export class Recovery {
       evidence: EvidenceClient;
       chain: Pick<Chain, 'claimSucceeded' | 'writeOff'>;
       hedera: Client;
-      anthropic: Anthropic;
+      llm: OpenAI;
       log: (line: string) => void;
       /** Asks the seller's agent to repay the pools once the hold is lifted. Returns the seller's trade phase after. */
       onHoldLifted?: (tradeId: string) => Promise<{ phase: string } | undefined>;
@@ -210,25 +210,22 @@ export class Recovery {
   }
 
   private async draft(facts: unknown): Promise<string> {
-    const res = await this.d.anthropic.beta.messages.create(
+    const res = await this.d.llm.responses.create(
       {
         model: this.d.cfg.recoveryModel,
-        max_tokens: 8000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        thinking: { type: 'adaptive' },
-        output_config: { effort: 'medium' },
-        system: RECOVERY_SYSTEM,
-        messages: [{ role: 'user', content: `Facts for the letter (JSON):\n${JSON.stringify(facts, null, 1)}` }],
+        instructions: RECOVERY_SYSTEM,
+        input: `Facts for the letter (JSON):\n${JSON.stringify(facts, null, 1)}`,
+        reasoning: { effort: 'medium' },
+        max_output_tokens: 8000,
+        // The facts include the seller's UPI reference: don't keep them on OpenAI's side.
+        store: false,
       },
       { timeout: 180_000 },
     );
-    if (res.stop_reason === 'refusal') throw new Error('the model declined to draft this letter');
-    const text = res.content
-      .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-      .trim();
+    if (res.status !== 'completed') throw new Error(`the letter is ${res.status}`);
+    const parts = res.output.flatMap((i) => (i.type === 'message' ? i.content : []));
+    if (parts.some((p) => p.type === 'refusal')) throw new Error('the model declined to draft this letter');
+    const text = parts.map((p) => (p.type === 'output_text' ? p.text : '')).join('').trim();
     if (!text) throw new Error('empty letter');
     return text;
   }

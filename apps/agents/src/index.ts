@@ -2,7 +2,7 @@
 // the buyer, seller and recovery agents, and the HTTP API.
 
 import { resolve } from 'node:path';
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { apiServer } from './api.js';
 import { Bus } from './bus.js';
 import { Buyer } from './buyer.js';
@@ -24,7 +24,8 @@ const cfg = loadConfig();
 const store = new Store(resolve(cfg.dataFile));
 const mirror = new Mirror(cfg.mirrorUrl);
 const evidence = new EvidenceClient(cfg.evidenceUrl, cfg.attesterAddress);
-const anthropic = new Anthropic();
+// Reads OPENAI_API_KEY.
+const llm = new OpenAI();
 const chain = new Chain(cfg);
 const pools = new Pools(cfg, mirror, store, chain);
 const clients = Object.fromEntries(ROLES.map((r) => [r, agentClient(cfg.network, cfg.accounts[r].id, cfg.accounts[r].key)])) as Record<
@@ -36,13 +37,13 @@ const fraudBuyer = cfg.insurers.alpha.fraudCheck === 'buy' ? new FraudCheckBuyer
 const insurers = Object.fromEntries(
   INSURERS.map((k) => [
     k,
-    new Insurer({ cfg, key: k, store, evidence, pools, hedera: clients[k], anthropic, chain, mirror, ...(k === 'alpha' && fraudBuyer ? { fraudBuyer } : {}), log }),
+    new Insurer({ cfg, key: k, store, evidence, pools, hedera: clients[k], llm, chain, mirror, ...(k === 'alpha' && fraudBuyer ? { fraudBuyer } : {}), log }),
   ]),
 ) as Record<InsurerKey, Insurer>;
 const buyer = new Buyer({ cfg, store, evidence, chain, mirror, hedera: clients.buyer, log });
 const seller = new Seller({ cfg, store, evidence, mirror, chain, hedera: clients.seller, log });
 // A lifted hold: the recovery agent asks the seller's agent to repay the pools.
-const recovery = new Recovery({ cfg, store, evidence, chain, hedera: clients.recovery, anthropic, log, onHoldLifted: (id) => seller.repay(id) });
+const recovery = new Recovery({ cfg, store, evidence, chain, hedera: clients.recovery, llm, log, onHoldLifted: (id) => seller.repay(id) });
 
 const bus = new Bus(cfg, mirror, store, log);
 bus.on('requests', (req, meta) => {

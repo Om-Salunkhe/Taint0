@@ -5,7 +5,7 @@ Read [README.md](README.md) first. Rules for changing this folder:
 1. **No hardcoded IDs, keys, prices or limits.**
    - Accounts, topics, endpoints and models come from `.env`, validated in `src/config.ts`.
    - Pricing and personas come from `config/agents.json`.
-2. **Claude never signs or moves money.**
+2. **The model never signs or moves money.**
    - Code checks the proof and limits before the model is asked.
    - Code checks the model's answer afterwards, per offer: only cover levels open for this buyer (`tiersByGroup`,
      pool room, approval), band clamp, 0.1% floor, 10% cap, share cut to that level's pool limits.
@@ -25,14 +25,14 @@ Read [README.md](README.md) first. Rules for changing this folder:
    - `src/quote.ts` (`Quote`) and the ABIs in `src/chain.ts` must match what Dev A deploys.
    - Statement types come from `apps/evidence/src/types.ts`.
    - Change both sides together.
-7. **Claude API usage** (`src/model.ts`, `src/recovery.ts`):
-   - Anthropic TypeScript SDK.
-   - Structured JSON output for the quote answer.
-   - No forced `tool_choice`; the last round uses `none`.
+7. **OpenAI API usage** (`src/model.ts`, `src/recovery.ts`):
+   - OpenAI TypeScript SDK, Responses API.
+   - Structured output (`text.format`, strict JSON schema) for the quote answer; strict function tools.
+   - `tool_choice` is `auto`; the last round uses `none`.
    - No `temperature`.
-   - Effort set explicitly.
-   - Keep the system prompt and tool list stable per agent, so they are cached.
-   - Opus calls use server-side `fallbacks: "default"`.
+   - Reasoning effort set explicitly.
+   - `store: false`: the letter carries the seller's UPI reference.
+   - Keep the instructions and tool list stable per agent, so they are cached.
 8. Run `bun run test` and `bun run typecheck` after every change; add a test with every rule. Tests sign statements
    with the real evidence-service code (`test/helpers.ts`) so a format drift between the apps fails them.
 
@@ -43,7 +43,7 @@ Read [README.md](README.md) first. Rules for changing this folder:
 | `src/index.ts` | Wires and starts everything |
 | `src/config.ts`, `config/agents.json` | Settings and their validation |
 | `src/bus.ts` | Polls the four topics from the mirror node, checks schema and payer, stores, wakes agents |
-| `src/insurer.ts`, `src/prompts.ts`, `src/model.ts` | Insurer pipeline, system prompts, Claude tool loop |
+| `src/insurer.ts`, `src/prompts.ts`, `src/model.ts` | Insurer pipeline, system prompts, model tool loop |
 | `src/pricing.ts`, `src/pools.ts` | Risk groups, formula, learning, limits; live pool state |
 | `src/fraud.ts` | Vanguard's fraud score, its x402 endpoint, Alpha's x402 client |
 | `src/buyer.ts`, `src/seller.ts`, `src/recovery.ts` | The other three agents |

@@ -1,6 +1,6 @@
 // One insurer agent (Sentinel, Vanguard or Alpha). For each trade request:
 //   wake → verify the bank proof itself → its limits → risk group → price each cover level it may offer (80%, 100%,
-//   150% of the trade) → Claude chooses which levels to offer and the fee for each, with tools → code checks every
+//   150% of the trade) → the model chooses which levels to offer and the fee for each, with tools → code checks every
 //   offer → sign one EIP-712 quote over the menu → post it with a reason and the hash of every step.
 // A fraud check (its own or one it bought) that confirms the rented-mule pattern or a flagged buyer is a refusal,
 // whatever the model answers.
@@ -9,7 +9,7 @@
 // excess-hold chance); a policy that ends quietly closes, and the first insurer named in the decision calls
 // PolicyManager.close for it.
 
-import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
 import type { Client } from '@hiero-ledger/sdk';
 import type { Wallet } from 'ethers';
 import type { Meta } from './bus.js';
@@ -55,7 +55,7 @@ export interface InsurerDeps {
   evidence: EvidenceClient;
   pools: Pools;
   hedera: Client;
-  anthropic: Anthropic;
+  llm: OpenAI;
   /** Contract reads and calls: checking a posted claim was paid, reading a policy's state, closing ended policies. */
   chain: Pick<Chain, 'claimSucceeded' | 'close' | 'getPolicy' | 'claimGrace' | 'marginOwed' | 'withdrawMargin'>;
   /** Resolves the seller's account to the EVM address the quote names. */
@@ -258,7 +258,7 @@ export class Insurer {
       return refuse(why.charAt(0).toUpperCase() + why.slice(1));
     }
 
-    // 4. Claude chooses which levels to offer and the fee for each, with this agent's tools.
+    // 4. The model chooses which levels to offer and the fee for each, with this agent's tools.
     const user = JSON.stringify({
       trade: {
         tradeId: req.tradeId,
@@ -297,7 +297,7 @@ export class Insurer {
     });
     const ctx: QuoteContext = {};
     const answer = await askModel({
-      client: this.d.anthropic,
+      client: this.d.llm,
       model: cfg.insurerModel,
       system: this.system,
       tools: this.tools(req, signals, pool, open, buyerId, trace, ctx),
@@ -361,7 +361,7 @@ export class Insurer {
     );
   }
 
-  /** The tools Claude may call for this trade. Read-only, except Alpha's paid fraud check. */
+  /** The tools the model may call for this trade. Read-only, except Alpha's paid fraud check. */
   private tools(req: RequestMsg, signals: Signals, pool: PoolView, open: Level[], buyerId: string, trace: Trace, ctx: QuoteContext): ToolSpec[] {
     const { store, key, cfg } = this.d;
     const tools: ToolSpec[] = [

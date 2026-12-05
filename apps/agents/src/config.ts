@@ -28,7 +28,7 @@ export const Persona = z.object({
   /** How far the model may move the formula's starting rate, in percent either way. */
   bandPct: z.number().min(0).max(100),
   groups: z.array(z.enum(GROUPS)).min(1),
-  /** Cover levels (percent of the trade) this agent may offer, per risk group. Claude picks among them. */
+  /** Cover levels (percent of the trade) this agent may offer, per risk group. The model picks among them. */
   tiersByGroup: z.object({
     A: z.array(z.number().int().positive()).min(1).optional(),
     B: z.array(z.number().int().positive()).min(1).optional(),

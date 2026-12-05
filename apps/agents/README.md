@@ -3,12 +3,12 @@
 Six agents in one process, on Hedera: three insurers that compete on every trade (Sentinel, Vanguard, Alpha), and the
 buyer, seller and recovery agents. The design is the Claude Doc "Taint Zero: agent plan".
 
-| Agent | Uses Claude | What it does |
+| Agent | Uses a model | What it does |
 | --- | --- | --- |
 | Buyer | No | Starts the buyer's bank proof (`pass_sbi`), checks the signed result, posts the trade request and the pass's hash; after the UPI payment, starts `upi_sent_sbi` and posts the payment match; calls `markPaymentStarted` only if the seller is still silent 5 minutes before the payment deadline; on a signed mismatch calls `refundOnMismatch` |
 | Seller | No | Waits for the quote window, checks each menu's signature, picks a cover level by the seller's rule and the cheapest valid offers at it (split by largest share), posts the decision with the payment deadline, creates the policy and locks the USDC until then. Then `upi_received_sbi`: a match releases; on a signed mismatch it waits for the buyer's refund; no release by the deadline calls `expire`. If the bank holds the money: `hold_demo`, `claim`, and only then the hold record with the claim's transaction; `repay` once the hold is lifted |
-| Sentinel, Vanguard, Alpha | Claude Haiku 5.5 | Check the bank proof themselves, apply their limits, price each cover level with the shared formula, let Claude choose which levels to offer and the fee for each inside a band, check every offer in code, sign one EIP-712 quote over the menu and post it with a reason and a hash of every step |
-| Recovery | Claude Opus 5.5 | On a paid claim (its transaction checked on-chain): builds the evidence pack, posts its hash, drafts the seller's letter to the bank, tracks the 20-day deadline; on each reminder date asks the seller to re-check the hold, and when a re-check shows it lifted asks the seller's agent to repay |
+| Sentinel, Vanguard, Alpha | GPT-6 Luna | Check the bank proof themselves, apply their limits, price each cover level with the shared formula, let the model choose which levels to offer and the fee for each inside a band, check every offer in code, sign one EIP-712 quote over the menu and post it with a reason and a hash of every step |
+| Recovery | GPT-6 Luna | On a paid claim (its transaction checked on-chain): builds the evidence pack, posts its hash, drafts the seller's letter to the bank, tracks the 20-day deadline; on each reminder date asks the seller to re-check the hold, and when a re-check shows it lifted asks the seller's agent to repay |
 
 ## Cover levels
 
@@ -60,7 +60,7 @@ Starting rates at 20% pool use:
 4. **Price (code).** For each open level m: PD × (LGD × min(m, 1) + excess loss × max(m − 1, 0)) + r_cap × U² × m + margin.
    - PD is learned per risk group from the insurer's own policies: (claims + 20 × PD_start) / (policies + 20).
    - The excess-hold chance is learned the same way from its claims where the bank held more than the trade.
-5. **Judge (Claude).**
+5. **Judge (the model).**
    - Tools: `get_buyer_history`, `get_pool_state`, `get_scorecard`, plus:
      - `run_fraud_check` (Vanguard),
      - `read_rival_quotes` and `buy_fraud_check` (Alpha; the check is paid over x402).
@@ -68,7 +68,7 @@ Starting rates at 20% pool use:
    - The answer is JSON: the levels to offer, each with a fee and largest share (or a refusal), and a reason.
 6. **Check (code), per offer.**
    - A fraud check (Vanguard's own, or the one Alpha bought) that found the rented-mule pattern or a flagged buyer
-     refuses the trade, whatever Claude chose.
+     refuses the trade, whatever the model chose.
    - An offer for a level that isn't open is dropped.
    - The fee is clamped into that level's band and raised to the 0.1% floor; above the 10% cap the offer is dropped.
    - The share is cut to that level's pool limits.
@@ -98,7 +98,7 @@ The model sees only signed numbers and the agent's own records, never a name, ac
 4. Fund USDC from https://faucet.circle.com (Hedera Testnet), 10 per request:
    - each insurer's account (its pool until `InsurancePool` exists);
    - Alpha's account (it pays $0.01 per fraud check).
-5. Claude: run `ant auth login`, or set `ANTHROPIC_API_KEY`.
+5. OpenAI: set `OPENAI_API_KEY`. `INSURER_MODEL` and `RECOVERY_MODEL` default to `gpt-6-luna`.
 6. Start the other services:
    - `apps/evidence`: needs its Reclaim secret, `ATTESTER_PRIVATE_KEY` and `ATTESTER_ID_SALT`.
    - `apps/demo-bank`: on a public URL, with `DEMO_BANK_URL` set in the evidence service.
@@ -109,7 +109,7 @@ The model sees only signed numbers and the agent's own records, never a name, ac
 ```bash
 bun run start      # all agents, the API on API_PORT, Vanguard's x402 endpoint on FRAUD_PORT
 bun run trade      # in another terminal: a guided trade (you sign in to your bank on the pages it prints)
-bun run test       # offline: pricing, signatures, the Claude loop, the insurer and seller pipelines
+bun run test       # offline: pricing, signatures, the model loop, the insurer and seller pipelines
 bun run typecheck
 ```
 
