@@ -4,8 +4,24 @@ v3 is v2 ([CONTRACTS_V2.md](CONTRACTS_V2.md)) plus the buyer lock and the buyer 
 [BUYER_LOCK_INTERFACE.md](BUYER_LOCK_INTERFACE.md). Everything in v2 still holds unless this page says otherwise. With
 `lockBps = 0` in every offer, v3 behaves exactly like v2 (all 72 v2 tests pass unchanged).
 
-**Status:** built and tested (93 tests), **not deployed yet**. The live contracts are still v2. The agents must not
-sign the new `Offer` until v3 is deployed: v2 rejects it.
+**Status:** live on **Hedera testnet** (chain `296`) since **2026-12-05**. 93 tests pass; `npm run status` and
+`npm run crosscheck`: all OK. Pools funded with the 20 USDC moved from v2 (about 6.67 each). Machine-readable copy:
+[`deployments/hedera-testnet.json`](../packages/contracts/deployments/hedera-testnet.json); ABIs in
+[`deployments/abi/`](../packages/contracts/deployments/abi). The agents must sign the new `Offer` (with `lockBps`)
+from now on: v3 rejects the old one.
+
+| Contract | EVM address | `apps/agents/.env` |
+| --- | --- | --- |
+| AttestationVerifier (kept from v2) | [`0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B`](https://hashscan.io/testnet/contract/0xd036d7eFBe47aA30158e1da349Ebd8Ee50b4b37B) | — |
+| PolicyManager | [`0xEeA3662fd0f5DDa5DeaFC26C5Da0eC9605C4F8B0`](https://hashscan.io/testnet/contract/0xEeA3662fd0f5DDa5DeaFC26C5Da0eC9605C4F8B0) | `POLICY_MANAGER_ADDRESS` |
+| Escrow | [`0x1e996D9323085C90969404eE71fDf7178820EB5a`](https://hashscan.io/testnet/contract/0x1e996D9323085C90969404eE71fDf7178820EB5a) | `ESCROW_ADDRESS` |
+| BuyerLock | [`0xdEdFF856e37c234612B5686CD60f9921486D8935`](https://hashscan.io/testnet/contract/0xdEdFF856e37c234612B5686CD60f9921486D8935) | `BUYER_LOCK_ADDRESS` |
+| InsurancePool, Sentinel | [`0x88632eDD9d7DBb4D55660fB8c8Bc86322e0f1D8b`](https://hashscan.io/testnet/contract/0x88632eDD9d7DBb4D55660fB8c8Bc86322e0f1D8b) | `SENTINEL_POOL_ADDRESS` |
+| InsurancePool, Vanguard | [`0x572D967fC6789eaF9e4f05Fc80efCE46F37d864a`](https://hashscan.io/testnet/contract/0x572D967fC6789eaF9e4f05Fc80efCE46F37d864a) | `VANGUARD_POOL_ADDRESS` |
+| InsurancePool, Alpha | [`0x66008623fC82554750F814D31b708E7935b988ca`](https://hashscan.io/testnet/contract/0x66008623fC82554750F814D31b708E7935b988ca) | `ALPHA_POOL_ADDRESS` |
+
+Unchanged: the HCS topics, the attester (`0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6`), the insurer, buyer, seller and
+recovery accounts, and every v2 setting. New settings: max lock 3000 bps (30%), review period 14 days.
 
 ## What each contract does
 
@@ -112,12 +128,13 @@ event BuyerWithdrawn(address indexed buyer, address indexed to, uint256 amount);
 | Forfeit split by the pools themselves | BuyerLock sends to PolicyManager, which splits by `shareBps` (remainder to the last share) and calls `receiveForfeit` | The pools keep a single caller (PolicyManager) |
 | Policy stores `lockBps` | Separate `lockBpsOf` mapping | Keeps the `Policy` tuple the agents decode unchanged |
 
-## Deploying v3
+## How v3 was deployed
 
 New PolicyManager, Escrow, BuyerLock and pools (pools are bound to one PolicyManager). The verifier and the HCS topics
-can stay: `VERIFIER_ADDRESS=<live verifier>` reuses it, so `apps/evidence/.env` needs no change. See
-[packages/contracts/DEPLOY.md](../packages/contracts/DEPLOY.md). Before redeploying, withdraw the v2 pools' free USDC
-(`pool.withdraw`) to refund the new pools.
+stayed: `VERIFIER_ADDRESS=<live verifier>` reused it, so `apps/evidence/.env` needed no change. Then
+`scripts/retire-v2.ts` withdrew the v2 pools' free USDC and removed the v2 PolicyManager and Escrow as verifier
+consumers, and `npm run fund-pool` put the 20 USDC into the v3 pools. See
+[packages/contracts/DEPLOY.md](../packages/contracts/DEPLOY.md).
 
 ## What the agents change afterwards (Om)
 
