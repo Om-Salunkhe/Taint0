@@ -61,6 +61,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
 | `GET /api/matches` | agents `/matches` (already ranked) |
 | `GET /api/agents` | agents `GET /agents` |
+| `GET /api/ens` | agents `GET /ens` (the agents' ENS identities under `taintzero.eth`, verified live; cached 30 s) |
 | `PUT /api/approvals/{id}/decision` | agents `POST /approvals/:id`; the same decision twice is a 200, the other one a 409 |
 
 **Every route goes through `route()` in `src/server/api.ts`.** Don't write a bare `export async function GET`. It gives:

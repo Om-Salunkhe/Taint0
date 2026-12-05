@@ -10,6 +10,7 @@ import type { Client } from '@hiero-ledger/sdk';
 import type { Meta } from './bus.js';
 import { ContractsNotReady, type Chain, type Pick as PolicyPick } from './chain.js';
 import type { Config, FileConfig } from './config.js';
+import type { EnsDirectory } from './ens.js';
 import {
   holdHash,
   verifyFailedPayment,
@@ -142,6 +143,8 @@ export class Seller {
       log: (line: string) => void;
       /** Posts to a topic; defaults to a real Hedera submit with the seller's client. Replaced only in tests. */
       publish?: Publish;
+      /** ENS identities: when set, a quote counts only if its signer is a verified identity of the insurer's ENS name. */
+      ens?: Pick<EnsDirectory, 'verifySigner'>;
     },
   ) {
     this.accountId = d.cfg.accounts.seller.id;
@@ -246,6 +249,13 @@ export class Seller {
           offers: q.offers.map((o) => ({ coverPct: o.coverPct, feeBps: o.feeBps, shareBps: o.shareBps, startRateBps: o.startRateBps, lockBps: o.lockBps })),
         };
         if (quoteSigner(domain, statement, q.signature).toLowerCase() !== expected) return 'signature does not match the insurer';
+        // The insurer's identity is its ENS name, not a local list: the signer must be a verified owned account of
+        // that name (ENSIP-28), linked to its ERC-8004 entry (ENSIP-25), in the root's insurer list and not paused.
+        // Fails closed: an unreachable ENS rejects the quote.
+        if (this.d.ens) {
+          const why = await this.d.ens.verifySigner(q.ens, expected).catch((err: Error) => `ENS unreachable (${err.message.slice(0, 60)})`);
+          if (why) return `ENS: ${why}`;
+        }
         q.offers.forEach((o, offerIndex) =>
           valid.push({
             insurer: q.insurer,

@@ -13,6 +13,11 @@
     "start": "tsx --env-file-if-exists=.env src/index.ts",
     "setup:testnet": "tsx --env-file-if-exists=.env scripts/setup-testnet.ts",
     "trade": "tsx --env-file-if-exists=.env scripts/run-trade.ts",
+    "ens:register": "tsx --env-file-if-exists=.env scripts/ens/register.ts",
+    "ens:fleet": "tsx --env-file-if-exists=.env scripts/ens/fleet.ts",
+    "ens:erc8004": "tsx --env-file-if-exists=.env scripts/ens/erc8004.ts",
+    "ens:records": "tsx --env-file-if-exists=.env scripts/ens/records.ts",
+    "ens:check": "tsx --env-file-if-exists=.env scripts/ens/check.ts",
     "test": "tsx test/run.ts",
     "typecheck": "tsc --noEmit"
   },

@@ -18,6 +18,7 @@ import { getModelKey, getModelColor } from "@/lib/agents/models";
 import { useAgentsDashboard } from "@/lib/queries/agents";
 import { useTradeConfig } from "@/lib/queries/config";
 import { InlineError } from "@/components/shared/QueryErrors";
+import { EnsIdentities } from "@/components/market/EnsIdentities";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -463,6 +464,8 @@ export function AgentInfoView() {
           ))}
         </ol>
       </section>
+
+      <EnsIdentities />
 
       {failed.length > 0 ? (
         <InlineError

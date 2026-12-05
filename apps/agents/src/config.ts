@@ -188,6 +188,9 @@ const EnvSchema = z.object({
   /** Hedera account that receives matching fees. Unset: the paid auto-match is off. */
   MATCHING_FEE_ACCOUNT: entityId.optional().or(z.literal('').transform(() => undefined)),
   AGENTS_DATA_FILE: z.string().min(1),
+  /** The agents' ENS root on Sepolia ENSv2 (taintzero.eth). Set: quotes are checked against the insurers' ENS identities. */
+  ENS_ROOT: z.string().regex(/^[a-z0-9-]+(\.[a-z0-9-]+)*\.eth$/, 'expected a name like taintzero.eth').optional().or(z.literal('').transform(() => undefined)),
+  ENS_RPC_URL: z.string().url().default('https://ethereum-sepolia-rpc.publicnode.com'),
 });
 
 export interface Account {
@@ -223,6 +226,8 @@ export interface Config extends FileConfig {
     buyerLock?: string;
   };
   dataFile: string;
+  /** ENS identities (Sepolia ENSv2); unset when ENS_ROOT is empty. */
+  ens?: { root: string; rpcUrl: string };
 }
 
 const CONFIG_FILE = fileURLToPath(new URL('../config/agents.json', import.meta.url));
@@ -293,5 +298,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       buyerLock: e.BUYER_LOCK_ADDRESS,
     },
     dataFile: e.AGENTS_DATA_FILE,
+    ...(e.ENS_ROOT && { ens: { root: e.ENS_ROOT, rpcUrl: e.ENS_RPC_URL } }),
   };
 }

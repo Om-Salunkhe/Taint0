@@ -7,6 +7,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import type { Buyer } from './buyer.js';
 import { INSURERS, type Config, type InsurerKey } from './config.js';
+import type { EnsDirectory } from './ens.js';
 import { EvidenceError } from './evidence.js';
 import { hashscan } from './hedera.js';
 import type { Insurer } from './insurer.js';
@@ -84,6 +85,8 @@ export function apiServer(d: {
   matcher: Matcher;
   /** The buyer agent's x402 payer for the matching fee; absent when no fee account is set. */
   feePayer?: MatchingFeePayer;
+  /** ENS identities; absent when ENS_ROOT is not set. */
+  ens?: EnsDirectory;
 }) {
   const { cfg, store } = d;
   if (!cfg.apiToken && !LOCAL_HOSTS.has(cfg.apiHost)) throw new Error(`Set API_TOKEN: API_HOST ${cfg.apiHost} is reachable from outside this machine`);
@@ -119,6 +122,25 @@ export function apiServer(d: {
     if (!expected || timingSafeEqual(digest(req.headers.authorization ?? ''), expected)) return next();
     res.status(401).json({ error: { code: 'UNAUTHORIZED' } });
   });
+
+  // The agents' ENS identities, verified live (owned accounts, ERC-8004 link, status). Public data only.
+  app.get(
+    '/ens',
+    wrap(async (req) => {
+      if (!d.ens) throw new HttpError(404, 'NOT_FOUND', 'ENS is not configured (ENS_ROOT)');
+      const fresh = req.query.fresh === '1';
+      const insurers = await d.ens.insurers();
+      const names = [...new Set([...insurers, ...['recovery', 'seller', 'buyer'].map((l) => `${l}.${d.ens!.root}`)])];
+      const agents = await Promise.all(
+        names.map(async (name) => {
+          const identity = await d.ens!.identity(name, fresh);
+          const quoteSigner = insurers.includes(name) && identity.hederaAddress ? await d.ens!.verifySigner(name, identity.hederaAddress) : undefined;
+          return { ...identity, insurer: insurers.includes(name), ...(insurers.includes(name) && { maySignQuotes: !quoteSigner, ...(quoteSigner && { quoteSignerReason: quoteSigner }) }) };
+        }),
+      );
+      return { root: d.ens.root, network: 'sepolia', chainId: 11155111, insurers, agents };
+    }),
+  );
 
   app.post(
     '/trades',
