@@ -178,12 +178,28 @@ Every view that loads data handles all of these. Review a PR against this list:
   `If-Match` (`lastEtag`). After a write, invalidate exactly the queries it changed.
 - Mutations never retry on their own (`QueryProvider`); the user decides, with the error in front of them.
 
+### Share images (Open Graph)
+
+Every page has an `opengraph-image.tsx` beside it. The cards are drawn in code (`src/lib/og/ticket.tsx`: logo, icons
+and the ticket are SVG shapes rendered by `next/og`, styled after `OrderTicket`); there are no image files. What each
+card says is in `src/lib/og/cards.ts`.
+
+- Static pages (`/`, `/new`, `/trades`, `/agents`, `/agents/info`) are rendered once at build, from
+  `apps/agents/config/agents.json` like the landing page.
+- `/pool` reads `loadPoolOverview()` (`src/server/pools.ts`, shared with `GET /api/pools`) and `/trades/[id]` reads
+  `loadTrade()` when the link is fetched. Each waits at most 4 s (`liveOrNull`), then falls back to a static card.
+  The trade card shows amounts, stage, cover and insurers only: never a buyer name, UPI ID or UTR.
+- Titles and descriptions go through `pageMeta()` (`src/lib/og/meta.ts`), which fills the Open Graph and Twitter tags.
+  Absolute image URLs use `SITE_URL` (default `https://taint0.vercel.app`).
+- The bundled font (Noto Sans, Latin) has one weight and no ₹ glyph, so rupee amounts read "INR".
+
 ## Configuration
 
 `src/env.js` (server, zod-validated) and `.env.example`:
 
 - `AGENTS_API_URL` (default `http://127.0.0.1:4200`), `AGENTS_API_TOKEN` (needed when the agents API is not local).
 - `HEDERA_JSON_RPC_URL` (default `https://testnet.hashio.io/api`), `HEDERA_MIRROR_URL` (default testnet mirror).
+- `SITE_URL` (optional, default `https://taint0.vercel.app`): this app's public URL, for absolute share-image links.
 - `NEXT_PUBLIC_PROJECT_ID` (Reown) is the only public variable.
 
 Contract addresses and ABIs come from `@taintzero/contracts/deployments` (`hedera-testnet.json`, `abi/*.json`), the

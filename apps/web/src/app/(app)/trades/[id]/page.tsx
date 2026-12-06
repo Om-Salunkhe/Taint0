@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/og/meta";
 import { TradeRoomView } from "@/components/trade/detail/TradeRoomView";
 
 export async function generateMetadata({
@@ -7,11 +8,10 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  return {
-    title: `Trade Room ${id}`,
-    description:
-      "One trade, step by step: the buyer's bank check, the insurers' signed quotes, the escrow and payment proofs, and any claim or recovery.",
-  };
+  return pageMeta(
+    `Trade Room ${id}`,
+    "One trade, step by step: the buyer's bank check, the insurers' signed quotes, the escrow and payment proofs, and any claim or recovery.",
+  );
 }
 
 export default async function TradeRoomPage({

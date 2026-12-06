@@ -16,6 +16,8 @@ export const env = createEnv({
     HEDERA_JSON_RPC_URL: z.string().url().default("https://testnet.hashio.io/api"),
     /** Hedera mirror node, for token balances. */
     HEDERA_MIRROR_URL: z.string().url().default("https://testnet.mirrornode.hedera.com"),
+    /** The public URL of this app, for absolute share-image links. */
+    SITE_URL: z.string().url().default("https://taint0.vercel.app"),
   },
 
   /**
@@ -38,6 +40,7 @@ export const env = createEnv({
     AGENTS_API_TOKEN: process.env.AGENTS_API_TOKEN,
     HEDERA_JSON_RPC_URL: process.env.HEDERA_JSON_RPC_URL,
     HEDERA_MIRROR_URL: process.env.HEDERA_MIRROR_URL,
+    SITE_URL: process.env.SITE_URL,
     NEXT_PUBLIC_PROJECT_ID: process.env.NEXT_PUBLIC_PROJECT_ID,
   },
   /**
