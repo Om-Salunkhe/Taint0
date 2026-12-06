@@ -38,6 +38,8 @@ import {
 import { LiveValue, type TicketRow } from "./OrderTicket";
 import type { Loaded, OrderSpec } from "./orderSpec";
 import { InlineError } from "@/components/shared/QueryErrors";
+import { sameWallet, useTradeWallet } from "@/lib/wallet/useTradeWallet";
+import { shortAddress } from "@/lib/wallet/format";
 
 const CHANGE = { shouldValidate: true, shouldDirty: true } as const;
 
@@ -110,6 +112,16 @@ export function useSellOrder({
   // says why, so these show as unavailable without their own error boxes.
   const accountsFailed = !accounts && (offline || accountsQuery.error !== null);
   const agentsFailed = !agents && (offline || agentsQuery.error !== null);
+
+  // The seller connects the seller's wallet before a trade: the agents sign for that account, and the dispute letter
+  // asks the same wallet to sign. A different wallet opens the account view so the seller can switch.
+  const wallet = useTradeWallet();
+  const sellerAddress = accounts?.seller.evmAddress;
+  const walletGate: OrderSpec["submit"]["gate"] = !wallet.address
+    ? { label: "Connect wallet to sell", onClick: wallet.openWallet }
+    : sellerAddress && !sameWallet(wallet.address, sellerAddress)
+      ? { label: `Switch to the seller's wallet ${shortAddress(sellerAddress)}`, onClick: wallet.openWallet }
+      : undefined;
 
   // The room each insurer has left, as the agents compute it: its stop line of the pool, less what it has promised,
   // capped by the pool contract's per-share limit.
@@ -417,6 +429,7 @@ export function useSellOrder({
       pendingLabel: "Opening trade…",
       note: "You're only charged once your agent accepts a quote.",
       error: createTrade.error?.message ?? null,
+      gate: walletGate,
     },
     ticket: {
       side: "sell",
@@ -481,7 +494,16 @@ export function useSellOrder({
         </AnimatePresence>
       </div>
 
-      {!offline && <MatchedBuyers amountUsdc={amountUsdc} coverPct={coverPct} coverHours={coverHours} pickedCover={auto ? undefined : coverPct} />}
+      {!offline && (
+        <MatchedBuyers
+          amountUsdc={amountUsdc}
+          coverPct={coverPct}
+          coverHours={coverHours}
+          pickedCover={auto ? undefined : coverPct}
+          upi={upiReady ? { id: values.upiId!.trim(), name: values.upiName?.trim() || undefined } : undefined}
+          walletGate={walletGate}
+        />
+      )}
       </div>
     ),
   };
@@ -492,20 +514,37 @@ function MatchedBuyers({
   coverPct,
   coverHours,
   pickedCover,
+  upi,
+  walletGate,
 }: {
   amountUsdc: number;
   coverPct: number;
   coverHours: number;
   /** The seller's own cover level; the seller agent's rule decides when it is left out. */
   pickedCover?: number;
+  /** The seller's UPI ID from the form, once well formed: the trade's payment QR code. */
+  upi?: { id: string; name?: string };
+  /** The seller's wallet step, as on the main button. */
+  walletGate?: OrderSpec["submit"]["gate"];
 }) {
   const sale = amountUsdc > 0 && coverHours > 0 ? { amountUsdc, coverPct, coverHours } : null;
   const { data, isLoading, isError, error, refetch, isFetching } = useMatches(sale);
   const router = useRouter();
   const tradeWith = useTradeWithBuyer();
+  // What stops a pick: the seller's wallet first, then the UPI ID the buyer pays to.
+  const blocker = walletGate?.label ?? (upi ? undefined : "Add your UPI ID above to trade");
   const pick = async (listingId: string) => {
+    if (walletGate) return walletGate.onClick?.();
+    if (!upi) return;
     try {
-      const t = await tradeWith.mutateAsync({ listingId, amountUsdc, coverHours, ...(pickedCover ? { coverPct: pickedCover } : {}) });
+      const t = await tradeWith.mutateAsync({
+        listingId,
+        amountUsdc,
+        coverHours,
+        ...(pickedCover ? { coverPct: pickedCover } : {}),
+        sellerUpiId: upi.id,
+        ...(upi.name ? { sellerUpiName: upi.name } : {}),
+      });
       toast.success(t.verificationUrl ? "Trade started: the buyer proves their bank account for it" : "Trade started on the buyer's fresh bank proof");
       router.push(`/trades/${encodeURIComponent(t.tradeId)}`);
     } catch (err) {
@@ -573,10 +612,11 @@ function MatchedBuyers({
                     <button
                       type="button"
                       onClick={() => void pick(m.listingId)}
-                      disabled={tradeWith.isPending}
+                      disabled={tradeWith.isPending || (!walletGate && !upi)}
+                      title={blocker}
                       className="bg-tint/[0.06] hover:bg-tint/[0.1] text-foreground rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-60"
                     >
-                      Trade with this buyer
+                      {walletGate ? walletGate.label : "Trade with this buyer"}
                     </button>
                   </div>
                 </motion.li>
@@ -584,7 +624,9 @@ function MatchedBuyers({
             </ul>
           )}
           <p className="text-muted text-[11px]">
-            Every buyer here passed a bank check. Fees are estimates, not quotes: the insurers quote live once you pick a buyer.
+            {!walletGate && !upi
+              ? "Add your UPI ID above: the buyer pays you there."
+              : "Every buyer here passed a bank check. Fees are estimates, not quotes: the insurers quote live once you pick a buyer."}
           </p>
         </motion.section>
       )}

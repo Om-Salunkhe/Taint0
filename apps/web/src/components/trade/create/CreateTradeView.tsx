@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, HelpCircle, Loader2 } from "lucide-react";
+import { ArrowUpRight, HelpCircle, Loader2, Wallet } from "lucide-react";
 import { ErrorState } from "@taintzero/ui";
 import type { AgentAccountsResponse, AgentsDashboardResponse, TradeConfig, TradeRole } from "@taintzero/types";
 import { HelpDrawer } from "@/components/shared/HelpDrawer";
@@ -201,23 +201,32 @@ function OrderPage({
     </form>
   );
 
-  const label = submit.isPending ? "pending" : offline ? "offline" : `${role}-${submit.isValid}`;
+  // A wallet step comes first: connect (the button opens the wallet window) or fix the wallet (button disabled).
+  const gate = !submit.isPending && !offline ? submit.gate : undefined;
+  const active = gate ? Boolean(gate.onClick) : ready;
+  const label = submit.isPending ? "pending" : offline ? "offline" : gate ? `gate-${gate.label}` : `${role}-${submit.isValid}`;
   const position = (
     <PositionCard rows={order.position}>
       <motion.button
-        type="submit"
-        form={formId}
-        disabled={!ready}
-        aria-disabled={!ready}
-        whileTap={ready ? { scale: 0.985 } : undefined}
+        type={gate ? "button" : "submit"}
+        form={gate ? undefined : formId}
+        onClick={gate?.onClick}
+        disabled={!active}
+        aria-disabled={!active}
+        whileTap={active ? { scale: 0.985 } : undefined}
         className={`mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors sm:mt-5 sm:h-12 ${
-          ready
+          active
             ? "bg-brand text-on-brand hover:bg-brand-hover"
             : "bg-tint/[0.06] text-foreground-secondary cursor-not-allowed opacity-70"
         }`}
       >
         <Swap id={label} className="gap-2">
-          {submit.isPending ? (
+          {gate ? (
+            <>
+              <Wallet className="h-4 w-4 shrink-0" />
+              <span>{gate.label}</span>
+            </>
+          ) : submit.isPending ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>{submit.pendingLabel}</span>

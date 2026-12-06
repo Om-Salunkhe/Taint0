@@ -19,6 +19,7 @@ import { CopyField } from "@/components/shared/CopyField";
 import { ToneTag } from "@/components/shared/StatusTag";
 import { EASE, bpsPct, formatInr, formatUsdc, inputBase } from "@/components/trade/create/formParts";
 import { SellerLetter } from "./SellerLetter";
+import { BuyerMarkPaymentStarted } from "./BuyerWalletStep";
 import { StepCard } from "./StepCard";
 import { RECOVERY_PHASE, TIMELINE_AGENTS, ago, cardState, useNow, whoName, type AgentId } from "./tradeView";
 import type { RunAction } from "./TradeRoomView";
@@ -388,6 +389,10 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
             Prove my payment
           </ActionButton>
         </details>
+      )}
+
+      {role === "buyer" && trade.buyerWallet && trade.buyerSentAt && !paid && !closed && (
+        <BuyerMarkPaymentStarted tradeId={trade.id} buyerWallet={trade.buyerWallet} />
       )}
 
       {role === "seller" && actions.includes("seller_payment") && (

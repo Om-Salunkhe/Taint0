@@ -4,10 +4,13 @@ import React, { useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AnimatePresence, motion } from "framer-motion";
-import { EyeOff, ExternalLink, Landmark, PiggyBank, QrCode, Tag } from "lucide-react";
+import { EyeOff, ExternalLink, Landmark, PiggyBank, QrCode, Tag, Wallet } from "lucide-react";
 import { toast } from "@taintzero/ui";
-import type { BuyerListing, TradeConfig } from "@taintzero/types";
+import type { BuyerListing, StatusTone, TradeConfig } from "@taintzero/types";
 import { useCreateListing, useListings } from "@/lib/queries/listings";
+import { useWalletToken } from "@/lib/queries/wallet";
+import { useTradeWallet } from "@/lib/wallet/useTradeWallet";
+import { shortAddress } from "@/lib/wallet/format";
 import { buildListingSchema, type ListingFormValues } from "@/lib/schemas/trade";
 import { ToneTag } from "@/components/shared/StatusTag";
 import { isServiceDown } from "@/lib/queries/http";
@@ -39,6 +42,9 @@ export function useBuyListing({
 }): OrderSpec {
   const schema = useMemo(() => buildListingSchema(config), [config]);
   const createListing = useCreateListing();
+  // The buyer's own wallet: their bank proof is bound to it and Escrow releases the USDC to it.
+  const wallet = useTradeWallet();
+  const token = useWalletToken(wallet.address);
   const {
     register,
     handleSubmit,
@@ -57,9 +63,11 @@ export function useBuyListing({
 
   const onSubmit = handleSubmit(async (v) => {
     try {
+      if (!wallet.address) return wallet.openWallet();
       const created = await createListing.mutateAsync({
         amountInr: v.amountInr,
         pricePaisePerUsdc: Math.round(v.priceInr * 100),
+        buyerWallet: wallet.address,
       });
       window.open(created.verificationUrl, "_blank", "noopener,noreferrer");
       toast.success("Almost there. Finish verifying your bank in the new tab.");
@@ -80,6 +88,17 @@ export function useBuyListing({
         <span className="font-mono text-xs tabular-nums">₹{priceInr.toFixed(2)} / USDC</span>
       ) : (
         <span className="text-foreground-secondary text-xs">Add your price</span>
+      ),
+    },
+    {
+      key: "wallet",
+      icon: <Wallet className="h-4 w-4" />,
+      label: "USDC to",
+      swapKey: wallet.address ?? "none",
+      value: wallet.address ? (
+        <span className="font-mono text-xs tabular-nums">{shortAddress(wallet.address)}</span>
+      ) : (
+        <span className="text-foreground-secondary text-xs">Connect your wallet</span>
       ),
     },
     {
@@ -165,6 +184,27 @@ export function useBuyListing({
     </div>
   );
 
+  // Connect first; then the wallet must be able to receive the USDC (a failed check doesn't block: the release would).
+  const t = token.data;
+  const gate: OrderSpec["submit"]["gate"] = !wallet.address
+    ? { label: "Connect wallet to list", onClick: wallet.openWallet }
+    : token.isLoading
+      ? { label: "Checking your wallet…" }
+      : t && !t.exists
+        ? { label: "Wallet isn't on Hedera yet" }
+        : t && !t.canReceive
+          ? { label: `Associate ${config.token.symbol} in your wallet` }
+          : undefined;
+  const walletNote = !wallet.address
+    ? "The USDC is sent to the wallet you connect, and your bank check is tied to it."
+    : t && !t.exists
+      ? "Send this wallet a little testnet HBAR first, so it becomes a Hedera account."
+      : t && !t.canReceive
+        ? `Associate token ${config.token.tokenId} with ${t.accountId} in your wallet (or HashScan), so it can receive ${config.token.symbol}.`
+        : token.isError
+          ? "Couldn't check whether your wallet can receive the USDC. Make sure it's associated with the token."
+          : undefined;
+
   return {
     fields,
     position: [
@@ -183,8 +223,9 @@ export function useBuyListing({
       idleLabel: "List me as a buyer",
       incompleteLabel: "Fill in the listing to continue",
       pendingLabel: "Starting your bank check…",
-      note: "Sellers see your risk group only. Never your balance, account number or name.",
+      note: walletNote ?? "Sellers see your risk group only. Never your balance, account number or name.",
       error: createListing.error?.message ?? null,
+      gate,
     },
     ticket: {
       side: "buy",
@@ -200,11 +241,14 @@ export function useBuyListing({
   };
 }
 
-const LISTING_TAG: Record<BuyerListing["status"], { label: string; tone: "warning" | "success" | "danger" }> = {
+const LISTING_TAG: Record<BuyerListing["status"], { label: string; tone: StatusTone }> = {
   proving: { label: "Verifying bank", tone: "warning" },
   listed: { label: "Listed", tone: "success" },
   rejected: { label: "Not verified", tone: "danger" },
+  matched: { label: "In a trade", tone: "brand" },
 };
+/** A status tag, with a plain fallback so a status the agents add later can't break the page. */
+const listingTag = (status: string) => LISTING_TAG[status as BuyerListing["status"]] ?? { label: status, tone: "neutral" as const };
 
 /** Buyers' listings. `offline`: the agents are down and the page already says so, so this only notes it quietly. */
 export function ListingsPanel({ offline = false }: { offline?: boolean }) {
@@ -253,7 +297,7 @@ export function ListingsPanel({ offline = false }: { offline?: boolean }) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-foreground font-mono">{l.listingId}</span>
-                  <ToneTag tone={LISTING_TAG[l.status].tone}>{LISTING_TAG[l.status].label}</ToneTag>
+                  <ToneTag tone={listingTag(l.status).tone}>{listingTag(l.status).label}</ToneTag>
                 </div>
                 <div className="text-muted flex flex-wrap items-center justify-between gap-2">
                   <span className="tabular-nums">

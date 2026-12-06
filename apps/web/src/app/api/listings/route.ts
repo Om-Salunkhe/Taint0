@@ -5,7 +5,7 @@ import { Paging, created, idempotent, page, parseBody, parseQuery, route, sortBy
 
 export const dynamic = "force-dynamic";
 
-const STATUSES = ["proving", "listed", "rejected"] as const;
+const STATUSES = ["proving", "listed", "rejected", "matched"] as const;
 
 const ListQuery = z.object({
   status: z.enum(STATUSES, { errorMap: () => ({ message: `status is one of: ${STATUSES.join(", ")}` }) }).optional(),
@@ -30,6 +30,8 @@ export const GET = route(async (request) => {
 const NewListing = z.object({
   amountInr: z.number({ required_error: "amountInr is required" }).positive("amountInr must be above 0").max(10_000_000),
   pricePaisePerUsdc: z.number({ required_error: "pricePaisePerUsdc is required" }).int().positive(),
+  /** The buyer's own wallet: the agents bind the bank proof to it and release the USDC to it. */
+  buyerWallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "buyerWallet must be a 0x address").optional(),
 });
 
 /**
