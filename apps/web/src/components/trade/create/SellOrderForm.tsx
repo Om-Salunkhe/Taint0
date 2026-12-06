@@ -18,7 +18,7 @@ import {
 import { toast } from "@taintzero/ui";
 import type { AgentAccountsResponse, AgentsDashboardResponse, TradeConfig } from "@taintzero/types";
 import { useCreateTrade } from "@/lib/queries/trades";
-import { useMatches } from "@/lib/queries/listings";
+import { useMatches, useTradeWithBuyer } from "@/lib/queries/listings";
 import { getModelColor, getModelKey } from "@/lib/agents/models";
 import { UPI_ID, buildSellSchema, saleInr, type SellFormValues } from "@/lib/schemas/trade";
 import {
@@ -481,15 +481,37 @@ export function useSellOrder({
         </AnimatePresence>
       </div>
 
-      {!offline && <MatchedBuyers amountUsdc={amountUsdc} coverPct={coverPct} coverHours={coverHours} />}
+      {!offline && <MatchedBuyers amountUsdc={amountUsdc} coverPct={coverPct} coverHours={coverHours} pickedCover={auto ? undefined : coverPct} />}
       </div>
     ),
   };
 }
 
-function MatchedBuyers({ amountUsdc, coverPct, coverHours }: { amountUsdc: number; coverPct: number; coverHours: number }) {
+function MatchedBuyers({
+  amountUsdc,
+  coverPct,
+  coverHours,
+  pickedCover,
+}: {
+  amountUsdc: number;
+  coverPct: number;
+  coverHours: number;
+  /** The seller's own cover level; the seller agent's rule decides when it is left out. */
+  pickedCover?: number;
+}) {
   const sale = amountUsdc > 0 && coverHours > 0 ? { amountUsdc, coverPct, coverHours } : null;
   const { data, isLoading, isError, error, refetch, isFetching } = useMatches(sale);
+  const router = useRouter();
+  const tradeWith = useTradeWithBuyer();
+  const pick = async (listingId: string) => {
+    try {
+      const t = await tradeWith.mutateAsync({ listingId, amountUsdc, coverHours, ...(pickedCover ? { coverPct: pickedCover } : {}) });
+      toast.success(t.verificationUrl ? "Trade started: the buyer proves their bank account for it" : "Trade started on the buyer's fresh bank proof");
+      router.push(`/trades/${encodeURIComponent(t.tradeId)}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
 
   return (
     <AnimatePresence initial={false}>
@@ -525,20 +547,44 @@ function MatchedBuyers({ amountUsdc, coverPct, coverHours }: { amountUsdc: numbe
                   initial={{ opacity: 0, x: -6 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.3, ease: EASE, delay: i * 0.05 }}
-                  className="flex items-center justify-between gap-3 py-2"
+                  className="space-y-2 py-3"
                 >
-                  <span className="text-foreground-secondary">
-                    Group {m.group} · ₹{(m.pricePaisePerUsdc / 100).toFixed(2)}/USDC
-                  </span>
-                  <span className="text-muted font-mono tabular-nums">
-                    ~{bpsPct(m.fee.feeBps)} fee ({m.fee.insurer})
-                  </span>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-foreground font-medium">
+                      Group {m.group} · ₹{(m.pricePaisePerUsdc / 100).toFixed(2)}/USDC
+                    </span>
+                    {m.proofFresh && <span className="text-success-light text-[11px]">bank proof fresh</span>}
+                  </div>
+                  {m.offers && (
+                    <ul className="space-y-0.5">
+                      {m.offers.map((o) => (
+                        <li key={o.insurer} className="text-muted flex justify-between gap-3 font-mono tabular-nums">
+                          <span className="capitalize">{o.insurer}</span>
+                          <span>{"refused" in o ? o.refused : `${o.coverPct}% cover · ${bpsPct(o.feeBps)} premium · ${bpsPct(o.lockBps)} locked`}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-foreground-secondary font-mono tabular-nums">
+                      best ~{bpsPct(m.fee.feeBps)} ({m.fee.insurer})
+                      {m.fee.lockBps !== undefined && ` · buyer gets ${((amountUsdc * (10_000 - m.fee.lockBps)) / 10_000).toFixed(2)} USDC now`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void pick(m.listingId)}
+                      disabled={tradeWith.isPending}
+                      className="bg-tint/[0.06] hover:bg-tint/[0.1] text-foreground rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+                    >
+                      Trade with this buyer
+                    </button>
+                  </div>
                 </motion.li>
               ))}
             </ul>
           )}
           <p className="text-muted text-[11px]">
-            Every buyer here passed a bank check. Fees are estimates, not quotes.
+            Every buyer here passed a bank check. Fees are estimates, not quotes: the insurers quote live once you pick a buyer.
           </p>
         </motion.section>
       )}

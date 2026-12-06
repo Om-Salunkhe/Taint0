@@ -41,7 +41,57 @@ async function receiveBound(body: CallbackBody, sessionId: string) {
   return delivery;
 }
 
+/** Rules, attestation and match data for a verified result; the raw values stop here. */
+function record(p: NonNullable<ReturnType<typeof store.getProof>>, input: NonNullable<ReturnType<typeof store.getInput>>, proofs: { proofValid?: boolean; data?: { extractedParameters?: Record<string, string>; context?: Record<string, unknown> }; proof?: { claimData: { timestampS: number } } }[]) {
+  const verified: VerifiedProof[] = proofs
+    .filter((x) => x.proofValid && x.data)
+    .map((x) => ({
+      extractedParameters: x.data!.extractedParameters ?? {},
+      context: x.data!.context ?? {},
+      timestampS: x.proof?.claimData.timestampS ?? NaN,
+    }));
+  const result = evaluate(p.check, input, verified, new Date(p.createdAt));
+  store.dropInput(p.id);
+  trades.recordResult(p.tradeId, p.check, p.id, result);
+  store.updateProof(p, {
+    status: 'success',
+    rules: result.rules,
+    pass: result.pass,
+    attestation: result.attestation,
+    ...(result.riskFeatures && { riskFeatures: result.riskFeatures }),
+    ...(result.hold && { hold: result.hold }),
+    ...(result.walletPass && { walletPass: result.walletPass }),
+  });
+  return result;
+}
+
 export const callback: FastifyPluginAsync = async (app) => {
+  /**
+   * Local only: evaluates a finished seller UPI proof again from the result Reclaim still stores (kept 7 days for a
+   * callback that wasn't delivered), after a parser fix. Same signature checks as the callback. The input is rebuilt
+   * from the trade: its amount, and the UTR only if `utr` is sent. Refused through the tunnel and for passed proofs.
+   */
+  app.post<{ Params: { id: string }; Body: { utr?: string } | undefined }>('/v1/proofs/:id/reevaluate', async (req, reply) => {
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip) && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
+    if (!local) return reply.code(403).send({ error: 'local only' });
+    const p = store.getProof(req.params.id);
+    const t = p && store.getTrade(p.tradeId);
+    if (!p || !t) return reply.code(404).send({ error: 'unknown proof' });
+    const failed = !p.pass || t.payment?.pass === false;
+    if (!failed || p.status !== 'success' || !['upi_received_sbi', 'upi_received_icici', 'upi_received_kotak'].includes(p.check)) {
+      return reply.code(409).send({ error: 'only a finished seller UPI proof whose rules or payment match failed' });
+    }
+    const r = (await reclaim().api('GetVerificationResult', { params: { sessionId: p.id } })) as { data?: { items?: { event: string; payload: string | null }[] } };
+    const item = (r.data?.items ?? []).find((i) => i.event === 'verification_success' && i.payload);
+    if (!item) return reply.code(410).send({ error: 'Reclaim no longer holds the result' });
+    const delivery = await receiveBound({ sessionId: p.id, data: item.payload } as unknown as CallbackBody, p.id);
+    if (delivery.kind !== 'result') return reply.code(422).send({ error: 'not a result' });
+    const utr = req.body?.utr;
+    const result = record(p, { tradeId: p.tradeId, amountInr: t.amountInr, ...(utr ? { utr } : {}) }, delivery.result.proofs ?? []);
+    req.log.info({ proofId: p.id, tradeId: p.tradeId, check: p.check, pass: result.pass }, 'Attestation signed again');
+    return { pass: result.pass, rules: result.rules, payment: store.getTrade(p.tradeId)?.payment && { pass: store.getTrade(p.tradeId)!.payment!.pass, rules: store.getTrade(p.tradeId)!.payment!.rules } };
+  });
+
   app.post<{ Body: DeliveryEnvelope }>('/reclaim/callback', async (req, reply) => {
     // The expected session comes from the store, so a forged envelope can't pick its own session.
     const p = req.body?.sessionId && store.getProof(req.body.sessionId);

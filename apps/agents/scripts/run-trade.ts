@@ -67,18 +67,21 @@ async function watch(tradeId: string, done: (v: TradeView) => boolean, minutes: 
 
 try {
   await call('GET', '/health');
-  const amountInr = Number((await rl.question('Trade amount in rupees (₹100–500 for the pilot): ')).trim());
-  const amountUsdc = Number((await rl.question('USDC the seller sells for it: ')).trim());
-  const coverHours = Number((await rl.question('Cover length in hours (at least 1, the contracts’ minimum): ')).trim());
-  const buyerName = (await rl.question('Buyer name as on the bank account (Enter to skip): ')).trim() || undefined;
+  // The seller sets the sale and the cover length; the cover level is the seller agent's rule (cheapest full cover).
+  // The buyer gives only the name on their bank account.
+  // From bun run market (the seller already picked the buyer and the cover length), or asked here.
+  const preset = process.env.TRADE_PRESET ? (JSON.parse(process.env.TRADE_PRESET) as { amountInr: number; amountUsdc: number; coverHours: number; buyerName?: string }) : undefined;
+  const amountInr = preset?.amountInr ?? Number((await rl.question('SELLER: trade amount in rupees (₹100–500 for the pilot): ')).trim());
+  const amountUsdc = preset?.amountUsdc ?? Number((await rl.question('SELLER: USDC to sell for it: ')).trim());
+  const hours = preset ? String(preset.coverHours) : (await rl.question('SELLER: cover length in hours (at least 1; Enter for 3): ')).trim();
+  const coverHours = hours ? Number(hours) : 3;
+  const buyerName = preset ? preset.buyerName : (await rl.question('BUYER: your name as on the bank account (Enter to skip): ')).trim() || undefined;
 
-  const cover = (await rl.question('Cover level 80, 100 or 150 (Enter to let the seller’s rule choose): ')).trim();
   const start = await call<{ tradeId: string; verificationUrl: string; amountInr: number; amountUsdc: number; reduced: boolean }>('POST', '/trades', {
     amountInr,
     amountUsdc,
     coverHours,
     buyerName,
-    ...(cover ? { coverPct: Number(cover) } : {}),
   });
   if (start.reduced) console.log(`\nThe seller has no spare USDC for the premium: selling ${start.amountUsdc} USDC for ₹${start.amountInr} instead.`);
   console.log(`\nTrade ${start.tradeId}\nBUYER: open this and sign in to your SBI netbanking:\n  ${start.verificationUrl}\n`);

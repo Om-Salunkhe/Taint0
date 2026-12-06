@@ -55,6 +55,7 @@ export interface RawBuyerTrade {
   buyerName?: string;
   passProof: ProofLink & { failed?: string[] };
   paymentProof?: ProofLink;
+  sentAt?: number;
   lockReleased?: boolean;
   notes: string[];
 }
@@ -221,9 +222,11 @@ function actionsOf(buyer?: RawBuyerTrade, seller?: RawSellerTrade, recovery?: Ra
   const s: TradeAction[] = [];
   if (buyer?.phase === "proving" && buyer.passProof.status !== "success") b.push("open_bank_proof");
   const insured = seller?.decision?.outcome === "insured";
-  // Buyer.startPayment: the buyer's trade is requested or payment_proving; the USDC must be in escrow to be paid for.
-  if (seller?.locked && insured && (buyer?.phase === "requested" || buyer?.phase === "payment_proving")) {
-    if (seller.phase === "insured" || seller.phase === "payment_proving") b.push("buyer_payment");
+  // Buyer.markSent: the buyer's trade is requested. Buyer.startPayment (the buyer's own bank proof, optional): requested
+  // or payment_proving. Either way the USDC must be in escrow to be paid for.
+  if (seller?.locked && insured && (seller.phase === "insured" || seller.phase === "payment_proving")) {
+    if (buyer?.phase === "requested") b.push("buyer_sent");
+    if (buyer?.phase === "requested" || buyer?.phase === "payment_proving") b.push("buyer_payment");
   }
   switch (seller?.phase) {
     case "quoting":
@@ -326,6 +329,7 @@ export function toTradeDetail(raw: RawTradeDetail, chain: ReadValue<ChainTrade>)
     sellerPhase: seller?.phase,
     bankProof: buyer?.passProof && { id: buyer.passProof.id, url: buyer.passProof.url, status: buyer.passProof.status },
     buyerPaymentProof: buyer?.paymentProof,
+    buyerSentAt: buyer?.sentAt ? new Date(buyer.sentAt * 1000).toISOString() : undefined,
     sellerPaymentProof: seller?.paymentProof,
     holdProof: seller?.holdProof,
     utrLast4: seller?.utr?.slice(-4),

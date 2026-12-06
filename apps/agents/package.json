@@ -13,6 +13,7 @@
     "start": "tsx --env-file-if-exists=.env src/index.ts",
     "setup:testnet": "tsx --env-file-if-exists=.env scripts/setup-testnet.ts",
     "trade": "tsx --env-file-if-exists=.env scripts/run-trade.ts",
+    "market": "tsx --env-file-if-exists=.env scripts/market.ts",
     "test": "tsx test/run.ts",
     "typecheck": "tsc --noEmit"
   },

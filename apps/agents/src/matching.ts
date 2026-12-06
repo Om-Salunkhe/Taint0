@@ -41,6 +41,8 @@ export interface Listing {
   /** Private: only used to keep out buyers an insurer has flagged or found fraudulent. */
   buyerId?: string;
   expiresAt?: number;
+  /** When the registration's signed bank proof expires (30 minutes after it): until then a trade can use it. */
+  passExpiresAt?: number;
   reason?: string;
   /** The buyer paid the matching fee: the agent picks a seller's offer and starts the trade. */
   autoMatch?: { paidAt: string; payer?: string; transaction?: string };
@@ -68,12 +70,19 @@ export interface IndicativeFee {
   lockBps: number;
 }
 
+/** One insurer's indicative terms for a listed buyer, or why it won't cover them. */
+export type InsurerTerms = { insurer: InsurerKey; coverPct: number; feeBps: number; lockBps: number } | { insurer: InsurerKey; refused: string };
+
 export interface Match {
   listingId: string;
   pricePaisePerUsdc: number;
   group: GroupKey;
   coverPct: number;
   fee: IndicativeFee;
+  /** Every insurer's terms for this buyer, from the formula: what the seller compares. */
+  offers?: InsurerTerms[];
+  /** The buyer's registration proof is fresh enough for a trade to use it, so the buyer needn't sign in again. */
+  proofFresh?: boolean;
   /** Price per USDC after the fee and the expected loss on any uncovered part: what the ranking compares. */
   netPaisePerUsdc: number;
 }
@@ -125,8 +134,8 @@ export class Matcher {
       evidence: EvidenceClient;
       pools: Pools;
       chain: Pick<Chain, 'reviewOf'>;
-      buyer: Pick<Buyer, 'startTrade'>;
-      seller: Pick<Seller, 'setCoverChoice' | 'setPayee'>;
+      buyer: Pick<Buyer, 'startTrade' | 'startTradeFromProof'>;
+      seller: Pick<Seller, 'setCoverChoice' | 'setPayee' | 'wallet'>;
       log: (line: string) => void;
       /** Sends a notification; defaults to fetch. Replaced only in tests. */
       post?: (url: string, body: unknown) => Promise<{ ok: boolean }>;
@@ -176,7 +185,8 @@ export class Matcher {
   async register(input: { amountInr: number; pricePaisePerUsdc: number; buyerWallet: string; notifyUrl?: string }) {
     if (input.notifyUrl && !allowedNotifyUrl(input.notifyUrl)) throw new Error('notifyUrl must be a public https address');
     const listingId = `reg-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
-    const p = await this.d.evidence.startProof(listingId, { check: 'pass_sbi', amountInr: input.amountInr });
+    // The proof names the buyer's wallet and this seller, so a trade within 30 minutes can use it as its pass.
+    const p = await this.d.evidence.startProof(listingId, { check: 'pass_sbi', amountInr: input.amountInr, buyerWallet: input.buyerWallet, sellerWallet: this.d.seller.wallet });
     this.save({ listingId, ...input, status: 'proving', proof: { id: p.id, url: p.verificationUrl }, notifications: [] });
     void this.finish(listingId).catch((err) => this.d.log(`[matcher] ${listingId} failed: ${(err as Error).message}`));
     return { listingId, verificationUrl: p.verificationUrl };
@@ -205,7 +215,15 @@ export class Matcher {
       cfg.pricing,
     );
     if (group === 'D') return reject('the rented-mule pattern is not listed');
-    const listed: Listing = { ...l, status: 'listed', group, ageVerified: st.ageVerified, buyerId: st.buyerId, expiresAt: Math.floor(Date.now() / 1000) + cfg.matching.listingHours * 3600 };
+    const listed: Listing = {
+      ...l,
+      status: 'listed',
+      group,
+      ageVerified: st.ageVerified,
+      buyerId: st.buyerId,
+      expiresAt: Math.floor(Date.now() / 1000) + cfg.matching.listingHours * 3600,
+      ...(ev?.pass?.walletPass ? { passExpiresAt: ev.pass.walletPass.statement.expiresAt } : {}),
+    };
     await this.notify(listed, { kind: 'listed', text: `Listed in risk group ${group} for ${cfg.matching.listingHours} hours` });
     await this.autoMatch();
   }
@@ -256,7 +274,33 @@ export class Matcher {
       }).sort((a, b) => a.feeBps - b.feeBps)[0];
     const uncovered = (l: Listing, coverPct: number) => cfg.pricing.groups[l.group!].pdStart * cfg.pricing.lgd * Math.max(1 - coverPct / 100, 0);
     const listings = store.workflows<Listing>('listing').filter((l) => !only || only(l));
-    return rankMatches(listings, { ...sale, nowS, maxFeeBps: cfg.seller.maxFeeBps }, price, uncovered);
+    // Every insurer's terms for a buyer: the level it would offer (the sale's, else its nearest), or why not.
+    const termsFor = (l: Listing): InsurerTerms[] =>
+      INSURERS.map((k): InsurerTerms => {
+        const persona = cfg.insurers[k];
+        const tiers = persona.tiersByGroup[l.group!] ?? [];
+        if (!persona.groups.includes(l.group!) || !tiers.length) return { insurer: k, refused: `doesn't cover group ${l.group}` };
+        if (used.get(k) === undefined) return { insurer: k, refused: 'pool unavailable' };
+        const coverPct = tiers.includes(sale.coverPct) ? sale.coverPct : tiers.filter((t) => t <= sale.coverPct).at(-1) ?? tiers[0]!;
+        const bps = startingRateBps({
+          pd: pd(l.group!, k, l.ageVerified),
+          lgd: cfg.pricing.lgd,
+          rCap: persona.rCap,
+          utilization: used.get(k)!,
+          marginBps: persona.marginBps,
+          coverPct,
+          excessLoss: excessLoss(cfg.pricing.excessHoldChance, cfg.pricing),
+          coverSeconds: sale.coverSeconds,
+          durationBaseDays: cfg.pricing.durationBaseDays,
+          lockBps: lockOf(l.group!),
+        });
+        return { insurer: k, coverPct, feeBps: Math.max(cfg.pricing.feeFloorBps, Math.round(bps)), lockBps: lockOf(l.group!) };
+      });
+    const byId = new Map(listings.map((l) => [l.listingId, l]));
+    return rankMatches(listings, { ...sale, nowS, maxFeeBps: cfg.seller.maxFeeBps }, price, uncovered).map((m) => {
+      const l = byId.get(m.listingId)!;
+      return { ...m, offers: termsFor(l), proofFresh: (l.passExpiresAt ?? 0) - nowS > 5 * 60 };
+    });
   }
 
   /**
@@ -272,9 +316,15 @@ export class Matcher {
     if (amountInr > l.amountInr) throw new Error(`₹${amountInr} is more than the buyer listed (₹${l.amountInr})`);
     // Claim the listing before starting, so two sellers can't take it at once.
     this.save({ ...l, status: 'matched' });
-    let started: Awaited<ReturnType<Buyer['startTrade']>>;
+    // A registration proof under 30 minutes old (with 5 minutes to spare) for exactly this amount serves as the trade's
+    // pass: no second bank sign-in. Otherwise the buyer proves the account again for this trade.
+    const nowS = Math.floor(Date.now() / 1000);
+    const reuse = (l.passExpiresAt ?? 0) - nowS > 5 * 60 && Math.round(amountInr * 100) === Math.round(l.amountInr * 100);
+    let started: { tradeId: string; verificationUrl?: string; amountInr: number; amountUsdc: number; reduced: boolean };
     try {
-      started = await this.d.buyer.startTrade({ amountInr, amountUsdc: sale.amountUsdc, coverHours: sale.coverHours, buyerWallet: l.buyerWallet });
+      started = reuse
+        ? await this.d.buyer.startTradeFromProof({ tradeId: l.listingId, proof: l.proof, amountInr, amountUsdc: sale.amountUsdc, coverHours: sale.coverHours, buyerWallet: l.buyerWallet })
+        : await this.d.buyer.startTrade({ amountInr, amountUsdc: sale.amountUsdc, coverHours: sale.coverHours, buyerWallet: l.buyerWallet });
     } catch (err) {
       this.save(l);
       throw err;
@@ -285,8 +335,10 @@ export class Matcher {
       { ...l, status: 'matched', tradeId: started.tradeId },
       {
         kind: 'matched',
-        text: `Matched: ${started.amountUsdc} USDC for ₹${started.amountInr}. Sign in to your bank to prove the account for this trade, then pay by UPI.`,
-        url: started.verificationUrl,
+        text: started.verificationUrl
+          ? `Matched: ${started.amountUsdc} USDC for ₹${started.amountInr}. Sign in to your bank to prove the account for this trade, then pay by UPI.`
+          : `Matched: ${started.amountUsdc} USDC for ₹${started.amountInr}. Your registration proof covers this trade; pay by UPI once the cover is set.`,
+        ...(started.verificationUrl ? { url: started.verificationUrl } : {}),
       },
     );
     return started;

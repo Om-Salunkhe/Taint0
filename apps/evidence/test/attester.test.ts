@@ -142,12 +142,72 @@ const icici = evaluate('upi_received_icici', { tradeId, amountInr: 70, utr: '412
 }), now);
 assert.equal(icici.pass, true, JSON.stringify(icici.rules));
 
+// Kotak: date | description | signed amount | balance, and the same as plain text with Cr/Dr markers.
+const kotak = evaluate('upi_received_kotak', { tradeId, amountInr: 100 }, proof({
+  account_number: 'XXXXXXXX9876',
+  row_1: `${fmt(0)} | UPI/RAVI MEHTA/412345678901/UPI | +100.00 | 2,100.00`,
+  row_2: `${fmt(1)} | UPI/SHOP/499999999999/UPI | -50.00 | 2,000.00`,
+}), now);
+assert.equal(kotak.pass, true, JSON.stringify(kotak.rules));
+const kotakText = evaluate('upi_received_kotak', { tradeId, amountInr: 100, utr: '412345678901' }, proof({
+  account_number: 'XXXXXXXX9876',
+  row_1: `${fmt(0)} UPI/RAVI MEHTA/412345678901/UPI 100.00 Cr 2,100.00 Cr`,
+}), now);
+assert.equal(kotakText.pass, true, JSON.stringify(kotakText.rules));
+const kotakDebit = evaluate('upi_received_kotak', { tradeId, amountInr: 100, utr: '412345678901' }, proof({
+  account_number: 'XXXXXXXX9876',
+  row_1: `${fmt(0)} | UPI/RAVI MEHTA/412345678901/UPI | -100.00 | 2,000.00`,
+}), now);
+assert.deepEqual(failed(kotakDebit), ['Payment is a credit'], 'a payment out is not the seller receiving it');
+
+// Kotak as its home page shows it: no balance, money out signed "- ₹", money in unsigned; the agent adds Dr/Cr.
+const kotakHome = (rows: Record<string, string>, utr?: string) =>
+  evaluate('upi_received_kotak', { tradeId, amountInr: 100, ...(utr ? { utr } : {}) }, proof({ account_number: '9100000000', ...rows }), now);
+const kRow = (amount: string, mark = '') => `${today} UPI/ASHA RAO/SBIN/412345678901/Payment from Ph ${amount}${mark}`;
+for (const [label, rows] of Object.entries<Record<string, string>>({
+  'with Cr': { row_1: kRow('₹100.00', ' Cr'), row_2: `${today} UPI/Green Grocers P/YESB/499911112222/Payme... - ₹120.00 Dr` },
+  'without a marker': { row_1: kRow('₹100.00'), row_2: `${today} UPI/Metro Finance L/INDB/499933334444/Upi Tra... - ₹887.00` },
+  'cut off with an ellipsis': { row_1: `${today} UPI/ASHA RAO/SBIN/412345678901/Pay... ₹100.00` },
+  'with pipes': { row_1: `${today} | UPI/ASHA RAO/SBIN/412345678901/Payment from Ph | ₹100.00 | Cr` },
+})) {
+  const k = kotakHome(rows);
+  assert.equal(k.pass, true, `${label}: ${JSON.stringify(k.rules)}`);
+  assert.equal(matchPayment(tradeId, p1.match, undefined, k.match).pass, true, `${label}: the sender is the Proof 1 holder`);
+}
+assert.deepEqual(failed(kotakHome({ row_1: kRow('- ₹100.00', ' Dr') }, '412345678901')), ['Payment is a credit'], 'Kotak money out');
+assert.deepEqual(failed(kotakHome({ row_1: kRow('₹99.00', ' Cr') })), ['Payment row found', 'UTR revealed', 'Amount equals trade amount (₹100)', 'Payment dated today or yesterday (IST)', 'Payment is a credit']);
+
 const m = matchPayment(tradeId, p1.match, buyer.match, seller.match);
 assert.equal(m.pass, true, JSON.stringify(m.rules));
 assert.equal(verifyTypedData(info.domain, info.types, m.attestation.statement, m.attestation.signature), info.signer);
-assert.equal(matchPayment(tradeId, p1.match, buyer.match, { ...seller.match, utrHash: '0x00' }).pass, false, 'different UTR');
+assert.equal(matchPayment(tradeId, p1.match, buyer.match, { ...seller.match, utrHash: '0x' + '11'.repeat(32) }).pass, false, 'different UTR');
 assert.equal(matchPayment(tradeId, { accountLast4: '0000' }, buyer.match, seller.match).pass, false, 'buyer paid from another account');
 assert.equal(matchPayment(tradeId, undefined, buyer.match, seller.match).pass, false, 'Proof 1 missing');
+
+// ---- Seller's bank proof alone: the credit row must name the Proof 1 holder (MRS. RAO ASHA) ----
+assert.equal(JSON.stringify(p1.match).includes('ASHA'), false, 'the holder name is kept as hashes only');
+const credit = (row: string, utr = '412345678901') =>
+  evaluate('upi_received_kotak', { tradeId, amountInr: 100, utr }, proof({ account_number: 'XXXXXXXX9876', row_1: `${fmt(0)} | ${row} | +100.00 | 2,100.00` }), now);
+for (const row of ['UPI/ASHA RAO/412345678901/UPI', 'UPI/RAO ASHA/412345678901/Payment', 'UPI/ASHA R/412345678901/UPI', 'UPI/ASHARAO/412345678901/UPI', 'UPI/ashara/412345678901/UPI', 'UPI/MRS ASHA RAO/412345678901/UPI']) {
+  const c = credit(row);
+  assert.equal(c.pass, true, JSON.stringify(c.rules));
+  const alone = matchPayment(tradeId, p1.match, undefined, c.match);
+  assert.equal(alone.pass, true, `${row}: ${JSON.stringify(alone.rules)}`);
+}
+// A middle name the bank (Proof 1) doesn't show, as in Kotak's 14-letter cut: "Asha Kumari Ra".
+const middle = matchPayment(tradeId, p1.match, undefined, credit('UPI/Asha Kumari Ra/SBIN/412345678901/UPI').match);
+assert.equal(middle.pass, true, JSON.stringify(middle.rules));
+for (const row of ['UPI/RAVI KUMAR/412345678901/UPI', 'UPI/ASHA/412345678901/UPI', 'UPI/ASHOK RAO/412345678901/UPI', 'UPI/412345678901/UPI', 'UPI/Asha Kumari/SBIN/412345678901/UPI', 'UPI/Asha Kumari R/SBIN/412345678901/UPI']) {
+  const alone = matchPayment(tradeId, p1.match, undefined, credit(row).match);
+  assert.deepEqual(failed(alone), ["Sender's name matches the buyer's bank account"], row);
+}
+const okCredit = credit('UPI/ASHA RAO/412345678901/UPI').match;
+assert.deepEqual(failed(matchPayment(tradeId, p1.match, undefined, okCredit, true)), ['UTR not used by another trade']);
+assert.deepEqual(failed(matchPayment(tradeId, undefined, undefined, okCredit)), ["Sender's name matches the buyer's bank account"], 'Proof 1 missing');
+const solo = matchPayment(tradeId, p1.match, undefined, okCredit);
+assert.equal(solo.attestation.statement.utrHash, okCredit.utrHash, 'the release records the UTR');
+// With the buyer's proof, a shortened name doesn't block a payment whose accounts match.
+assert.equal(matchPayment(tradeId, p1.match, buyer.match, { ...seller.match, payer: [] }).pass, true);
 
 // ---- Risk numbers (signed with pass_sbi when the rows cover 14 days) ----
 // p1: lowest balance 6,000 for ₹5,000 → multiple 1. The only recent credit is salary, which is not a burst.
@@ -179,6 +239,24 @@ assert.equal(mule.pass, true, 'it passes the balance rule; the risk numbers show
 assert.deepEqual(
   { m: mule.riskFeatures?.statement.balanceMultiple, b: mule.riskFeatures?.statement.burstSharePct, q: mule.riskFeatures?.statement.quietDays },
   { m: 1, b: 90, q: 13 },
+);
+
+// A short read of a busy account, newest first (as YONO lists it): the verification browser copied only the rows back
+// to 3 days ago. Days before the oldest row are unknown, not quiet; and of two credits today, the first listed is the
+// newest, so today's balance is 10,320.81, not 8,415.81.
+const short = evaluate('pass_sbi', { tradeId, amountInr: 100 }, proof({
+  account_number: '30987654321',
+  account_holder_name: 'A',
+  row_1: `${fmt(0)} UPI/CR/412300009001/FRIEND 1,905.00 Cr 10,320.81`,
+  row_2: `${fmt(0)} UPI/CR/412300009002/FRIEND 1,905.00 Cr 8,415.81`,
+  row_3: `${fmt(2)} UPI/DR/412300009003/SHOP/YESB/upi -100.00 6,510.81`,
+  row_4: `${fmt(2)} UPI/CR/412300009004/FRIEND 3,810.00 Cr 6,610.81`,
+  row_5: `${fmt(3)} UPI/DR/412300009005/SHOP/YESB/upi -10.00 2,800.81`,
+}), now);
+assert.deepEqual(
+  { b: short.riskFeatures?.statement.burstSharePct, q: short.riskFeatures?.statement.quietDays },
+  { b: 70, q: 1 },
+  'inflow is 7,620 of the 10,320.81 balance today; only day 1 of the 4 days read had no transaction',
 );
 
 // Busy account: 15 rows all inside the window → rows don't cover 14 days → no risk numbers.

@@ -117,6 +117,7 @@ export function dropInput(id: string) {
 // ---- trades ----
 
 export const getTrade = (tradeId: string) => trades.get(tradeId);
+export const allTrades = () => [...trades.values()];
 
 /** Returns the trade, creating it on first use. The amount is fixed by the first proof of the trade. */
 export function upsertTrade(tradeId: string, amountInr: number, buyerName?: string): TradeState {

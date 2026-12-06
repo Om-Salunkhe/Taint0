@@ -16,6 +16,8 @@ export type CheckId =
   | 'upi_received_sbi'
   /** Proof 2, seller on ICICI. Experimental: ICICI sign-in doesn't complete in the verification browser yet. */
   | 'upi_received_icici'
+  /** Proof 2, seller on Kotak Mahindra Bank net banking. Experimental until it passes on a real account. */
+  | 'upi_received_kotak'
   /** Proof 3, seller: an active hold naming the trade's UTR, on the labelled Demo Bank test page. */
   | 'hold_demo';
 
@@ -27,7 +29,7 @@ export interface CheckInfo {
   name: string;
   party: Party;
   /** `DEMO` is the labelled Demo Bank test bank, not a real bank. */
-  bank: 'SBI' | 'ICICI' | 'DEMO';
+  bank: 'SBI' | 'ICICI' | 'KOTAK' | 'DEMO';
   /** `working`: passed on real accounts. `experimental`: built, not yet passing end to end. */
   status: 'working' | 'experimental';
   description: string;

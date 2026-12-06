@@ -633,7 +633,8 @@ export class Insurer {
       if (view.status !== 'Active' || now <= view.endsAt + grace) continue;
       store.savePolicy({ ...p, status: 'closed', closedAt: now });
       this.d.log(`[${key}] ${p.tradeId} policy closed with no claim`);
-      const dec = store.messages('decisions', p.tradeId)[0]?.body as DecisionMsg | undefined;
+      // The insured decision, not an earlier decline.
+      const dec = store.messages('decisions', p.tradeId).map((m) => m.body as DecisionMsg).filter((d) => d.outcome === 'insured').at(-1);
       if (dec?.chosen[0]?.insurer !== this.accountId) continue;
       try {
         const tx = await chain.close(key, p.tradeId);

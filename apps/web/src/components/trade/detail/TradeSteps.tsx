@@ -354,9 +354,15 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
 
       {!trade.agentsOnline && !paid && !closed && <Unavailable what="Payment proofs and the UPI QR code" />}
       <ProofStatus label="Buyer's payment" proof={trade.buyerPaymentProof} />
-      <ProofStatus label="Seller's receipt" proof={trade.sellerPaymentProof} />
+      <ProofStatus label="Seller's bank check" proof={trade.sellerPaymentProof} />
 
-      {paid && <p className="text-success-light text-xs">Payment confirmed. The USDC was released to the buyer.</p>}
+      {trade.buyerSentAt && !paid && !closed && (
+        <p className="text-foreground-secondary text-xs">
+          The buyer says the payment is sent ({new Date(trade.buyerSentAt).toLocaleTimeString()}).
+        </p>
+      )}
+
+      {paid && <p className="text-success-light text-xs">Payment confirmed in the seller&apos;s bank. The USDC was released to the buyer.</p>}
       {closed && (
         <p className="text-muted text-xs">
           {trade.sellerPhase === "refunded"
@@ -367,7 +373,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
         </p>
       )}
 
-      {role === "buyer" && actions.includes("buyer_payment") && (
+      {role === "buyer" && actions.includes("buyer_sent") && (
         <div className="space-y-3">
           <h3 className="text-foreground text-lg font-semibold tabular-nums">Pay {formatInr(trade.amountInr)} by UPI</h3>
           {trade.upiUri ? (
@@ -383,31 +389,42 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
           ) : (
             <p className="text-muted text-xs">The seller didn&apos;t add a UPI ID, so there&apos;s no QR code. Pay them as agreed.</p>
           )}
-          <p className="text-muted text-xs">After paying, confirm it from your netbanking. Add the UTR (12-digit reference) if you have it.</p>
+          <p className="text-muted text-xs">
+            Pay from the bank account you registered with: the seller&apos;s bank check matches the sender&apos;s name to it.
+          </p>
+          <ActionButton pending={pending} onClick={() => void run("The seller was told the payment is sent", { action: "buyer_sent" })}>
+            I&apos;ve sent the money
+          </ActionButton>
+        </div>
+      )}
+
+      {role === "buyer" && actions.includes("buyer_payment") && trade.buyerPaymentProof?.status !== "success" && (
+        <details className="space-y-3 text-xs">
+          <summary className="text-muted cursor-pointer">Prove the payment from your own bank instead (uses a verification)</summary>
           <UtrInput value={utr} onChange={setUtr} optional />
           <ActionButton
             pending={pending}
             disabled={!utrOk}
             onClick={() => void run("Payment check started", { action: "buyer_payment", utr: utr || undefined })}
           >
-            I&apos;ve paid, confirm it
+            Prove my payment
           </ActionButton>
-        </div>
+        </details>
       )}
 
       {role === "seller" && actions.includes("seller_payment") && (
         <div className="space-y-2">
           <p className="text-foreground-secondary text-sm">
-            Once {formatInr(trade.amountInr)} reaches your account, confirm it from your netbanking. When both sides match,
-            the USDC is released.
+            Once {formatInr(trade.amountInr)} reaches your account, check it from your netbanking. It counts only if the
+            amount matches and the sender&apos;s name matches the buyer&apos;s registered bank account. Then the USDC is released.
           </p>
           <UtrInput value={utr} onChange={setUtr} optional />
           <ActionButton
             pending={pending}
             disabled={!utrOk}
-            onClick={() => void run("Receipt check started", { action: "seller_payment", utr: utr || undefined })}
+            onClick={() => void run("Bank check started", { action: "seller_payment", utr: utr || undefined })}
           >
-            I&apos;ve received it, confirm it
+            Money received: check my bank
           </ActionButton>
         </div>
       )}

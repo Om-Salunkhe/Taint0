@@ -172,6 +172,8 @@ const EnvSchema = z.object({
   API_HOST: z.string().min(1),
   /** Callers must send it as `Authorization: Bearer <token>`. Required when API_HOST isn't local. */
   API_TOKEN: z.string().min(24).optional(),
+  /** The seller's bank, which picks the payment-received proof. */
+  SELLER_BANK: z.enum(['sbi', 'kotak']).default('sbi'),
   INSURER_MODEL: z.string().min(1),
   RECOVERY_MODEL: z.string().min(1),
   JSON_RPC_URL: z.string().url(),
@@ -207,6 +209,7 @@ export interface Config extends FileConfig {
   apiPort: number;
   apiHost: string;
   apiToken?: string;
+  sellerBank: 'sbi' | 'kotak';
   matchingFeeAccount?: string;
   insurerModel: string;
   recoveryModel: string;
@@ -277,6 +280,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiHost: e.API_HOST,
     apiToken: e.API_TOKEN,
     matchingFeeAccount: e.MATCHING_FEE_ACCOUNT,
+    sellerBank: e.SELLER_BANK,
     insurerModel: e.INSURER_MODEL,
     recoveryModel: e.RECOVERY_MODEL,
     jsonRpcUrl: e.JSON_RPC_URL,

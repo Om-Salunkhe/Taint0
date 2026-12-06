@@ -20,7 +20,7 @@ try {
   const checks = await app.inject({ method: 'GET', url: '/v1/checks' });
   assert.equal(checks.statusCode, 200);
   const ids = checks.json().map((c: { id: string }) => c.id);
-  assert.deepEqual(ids, ['pass_sbi', 'details_sbi', 'age_email_sbi', 'upi_sent_sbi', 'upi_received_sbi', 'upi_received_icici', 'hold_demo']);
+  assert.deepEqual(ids, ['pass_sbi', 'details_sbi', 'age_email_sbi', 'upi_sent_sbi', 'upi_received_sbi', 'upi_received_icici', 'upi_received_kotak', 'hold_demo']);
   assert.equal(JSON.stringify(checks.json()).includes('prompt'), false, 'prompts stay server-side');
 
   const attester = await app.inject({ method: 'GET', url: '/v1/attester' });

@@ -25,6 +25,8 @@ export const HOLD_ROWS = 5;
 const SBI_ACCOUNT_URL = 'https://yonoretail.sbi.bank.in/home/landingPage/manageRelationship/transactionAccounts';
 /** ICICI's login page. A deep link to /bank-account/view-statements showed no sign-in in the verification browser. */
 const ICICI_LOGIN_URL = 'https://retailnetbanking.icici.bank.in/login-page';
+/** Kotak net banking sign-in (netbanking.kotak.com redirects here): CRN or username, password, then OTP. */
+const KOTAK_LOGIN_URL = 'https://netbanking.kotak.bank.in/knb2/';
 
 export interface CheckInput {
   tradeId: string;
@@ -184,6 +186,34 @@ export const CHECKS: Record<CheckId, CheckDef> = {
       ...Array.from({ length: UPI_ROWS }, (_, i) => ({
         name: `row_${i + 1}`,
         description: `Row ${i + 1} from the top of the recent transactions or statement table: its date, particulars, deposit or withdrawal amount and balance, as shown`,
+        isOptional: true,
+      })),
+    ],
+  },
+  upi_received_kotak: {
+    id: 'upi_received_kotak',
+    name: 'Proof 2 · UPI payment received (seller, Kotak)',
+    party: 'seller',
+    bank: 'KOTAK',
+    status: 'experimental',
+    description: "Finds the UPI credit in the seller's recent Kotak transactions, by UTR or by amount. Not yet passed on a real account.",
+    uses: ['utr'],
+    loginUrls: [KOTAK_LOGIN_URL],
+    // Kotak's home page after sign-in (seen Dec 2026): "Your Recent Transactions", newest first, about 4 rows of
+    // date | UPI/<sender, cut at 14 letters>/<bank>/<UTR>/... | amount. Money out shows "- ₹120.00" and a red arrow;
+    // money in shows "₹1,000.00" with no sign. No balance column. "Your Accounts" below shows the account number.
+    prompt: ({ amountInr }) =>
+      `Verify a UPI payment of ₹${amountInr} I just received into my Kotak Mahindra Bank savings account, using Kotak ` +
+      'net banking. After sign-in the home page shows "Your Recent Transactions", newest first, and below it "Your ' +
+      'Accounts" with the savings account number. Copy what that page shows. Do not click anything else and do not ' +
+      'download anything.',
+    dataPoints: [
+      { name: 'account_number', description: 'Savings Account number under "Your Accounts", as shown', isOptional: false },
+      ...Array.from({ length: UPI_ROWS }, (_, i) => ({
+        name: `row_${i + 1}`,
+        description:
+          `Row ${i + 1} of "Your Recent Transactions": its date, description and amount as shown, keeping the minus ` +
+          'sign if there is one, then "Dr" if the amount has a minus sign (money out) or "Cr" if it has none (money in)',
         isOptional: true,
       })),
     ],

@@ -277,6 +277,28 @@ const refund = contracts.called('refundOnMismatch')[0].args as [string, { statem
 assert.deepEqual([refund[0], refund[1].statement.pass], ['tz-f3', false]);
 assert.equal(contracts.called('release').length, 1, 'no release on a mismatch');
 
+// ---- 3b. The buyer says "sent" with no proof; a failed check of the seller's bank alone is no refund ----
+const ts1 = await insure('tz-s1', '30123456791');
+store.saveWorkflow('buyer', 'tz-s1', {
+  tradeId: 'tz-s1',
+  phase: 'requested',
+  amountInr: 500,
+  amountMicroUsdc: '5600000',
+  coverSeconds: 3_600,
+  seller: cfg.accounts.seller.id,
+  passProof: { id: 'p', url: 'https://verify.invalid/p', status: 'success' },
+  request: requestFor(cfg, ts1, '5600000'),
+  notes: [],
+} satisfies BuyerTrade);
+// The seller's bank check has already come back failed.
+trades.set('tz-s1', withMismatchedPayment(ts1, '412345678911', '30123456791'));
+const sent = await buyer.markSent('tz-s1');
+assert.equal(sent.phase, 'payment_proving');
+assert.ok(buyer.get('tz-s1')!.sentAt);
+await until(() => !!buyer.get('tz-s1')?.notes.some((n) => /prove the payment from their own bank/.test(n)), 'the buyer is told to prove it');
+assert.equal(buyer.get('tz-s1')!.phase, 'requested', 'the buyer can still prove the payment');
+assert.equal(contracts.called('refundOnMismatch').length, 1, 'no refund without the buyer’s own proof');
+
 const expiries = contracts.called('expire').length;
 contracts.policies.set('tz-f3', { status: 'Cancelled' });
 await seller.expire('tz-f3');
@@ -292,6 +314,18 @@ await buyer.sweepLocks(2_000);
 assert.ok(contracts.called('releaseLocked').length >= 1);
 assert.equal(buyer.get('tz-f3')!.lockReleased, true);
 (contracts.chain as unknown as { lockedOf: () => Promise<typeof lockState> }).lockedOf = async () => ({ amount: 0n, releasableAt: 0 });
+
+// ---- The buyer agent starts a trade on a registration proof: no new sign-in, same request ----
+trades.set('reg-r1', signedTrade('reg-r1', 100, ROWS.salaried, '30123456799', buyerWallet.address, seller.wallet));
+scripted.push(successProof('pass_sbi'));
+const regProof = await stub.startProof('reg-r1', { check: 'pass_sbi', amountInr: 100 });
+const proofsBefore = stub.started.length;
+const fromProof = await buyer.startTradeFromProof({ tradeId: 'reg-r1', proof: { id: regProof.id, url: regProof.verificationUrl }, amountInr: 100, amountUsdc: 1, coverHours: 3 });
+assert.equal(fromProof.verificationUrl, undefined);
+await until(() => buyer.get('reg-r1')?.phase === 'requested', 'request posted from the registration proof');
+assert.equal(stub.started.length, proofsBefore, 'no new bank proof started');
+assert.equal(posted('requests', 'reg-r1').length, 1);
+await assert.rejects(buyer.startTradeFromProof({ tradeId: 'reg-r1', proof: { id: regProof.id, url: '' }, amountInr: 100, amountUsdc: 1, coverHours: 3 }), /already uses/);
 
 // ---- Margins: the insurer's sweep withdraws what is owed, and nothing when nothing is ----
 const insurer = new Insurer({ cfg, key: 'sentinel', store: memoryStore(), chain: contracts.chain, log: () => {} } as unknown as ConstructorParameters<typeof Insurer>[0]);

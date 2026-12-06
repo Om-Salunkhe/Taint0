@@ -243,6 +243,7 @@ export type TradeAction =
   | "approve_cover"
   | "requote"
   | "set_cover"
+  | "buyer_sent"
   | "buyer_payment"
   | "seller_payment"
   | "report_hold"
@@ -265,6 +266,8 @@ export interface TradeDetail {
   sellerPhase?: string;
   bankProof?: ProofLink;
   buyerPaymentProof?: ProofLink;
+  /** When the buyer said the UPI payment was sent (ISO), without a proof of their own. */
+  buyerSentAt?: string;
   sellerPaymentProof?: ProofLink;
   holdProof?: ProofLink;
   /** Last four digits of the UTR the seller entered. */
@@ -367,6 +370,15 @@ export interface BuyerMatch {
   group: RiskGroup;
   coverPct: number;
   /** The formula's starting fee from the cheapest insurer; the real fee comes from the signed quote. */
-  fee: { insurer: InsurerKey; feeBps: number };
+  fee: { insurer: InsurerKey; feeBps: number; lockBps?: number };
+  /** Every insurer's indicative terms for this buyer, or why it won't cover them. */
+  offers?: BuyerOffer[];
+  /** The buyer's registration proof can serve the trade (under 30 minutes old): no second bank sign-in. */
+  proofFresh?: boolean;
   netPaisePerUsdc: number;
 }
+
+/** One insurer's indicative terms for a listed buyer: cover, premium and buyer lock in bps, or why not. */
+export type BuyerOffer =
+  | { insurer: InsurerKey; coverPct: number; feeBps: number; lockBps: number }
+  | { insurer: InsurerKey; refused: string };

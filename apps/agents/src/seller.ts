@@ -476,13 +476,31 @@ export class Seller {
     return t;
   }
 
-  /** Starts the seller's UPI proof (`upi_received_sbi`). Returns the page the seller opens to sign in to the bank. */
+  /** Starts the seller's UPI proof for the seller's bank (`SELLER_BANK`). Returns the page the seller opens to sign in. */
+  async syncPayment(tradeId: string) {
+    const t = this.get(tradeId);
+    if (!t) throw new Error('unknown trade');
+    if (t.decision?.outcome !== 'insured') throw new Error('trade is not insured');
+    const outcome = await postPaymentEvidence({ ...this.d, publish: (topic, json) => this.publish(topic, json) }, 'seller', tradeId, this.d.log, 60_000);
+    const after = this.get(tradeId)!;
+    if (outcome.status === 'matched') {
+      after.phase = 'paid';
+      clearTimeout(this.expiryTimers.get(tradeId));
+      this.note(after, 'payment matched');
+    } else {
+      this.note(after, `payment not matched: ${outcome.status === 'mismatch' ? outcome.failed.join('; ') : 'no match yet'}`);
+    }
+    this.save(after);
+    return { tradeId, phase: after.phase, outcome: outcome.status };
+  }
+
   async startPaymentProof(tradeId: string, utr?: string) {
     const t = this.get(tradeId);
     if (!t) throw new Error('unknown trade');
     if (t.decision?.outcome !== 'insured') throw new Error('trade is not insured');
     const amountInr = Number(t.request.amountPaise) / 100;
-    const p = await this.d.evidence.startProof(tradeId, { check: 'upi_received_sbi', amountInr, ...(utr ? { utr } : {}) });
+    const check = this.d.cfg.sellerBank === 'kotak' ? 'upi_received_kotak' : 'upi_received_sbi';
+    const p = await this.d.evidence.startProof(tradeId, { check, amountInr, ...(utr ? { utr } : {}) });
     t.utr = utr ?? t.utr;
     t.paymentProof = { id: p.id, url: p.verificationUrl, status: p.status };
     t.phase = 'payment_proving';

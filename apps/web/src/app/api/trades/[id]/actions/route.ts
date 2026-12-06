@@ -17,6 +17,7 @@ const Action = z.discriminatedUnion(
     z.object({ action: z.literal("set_cover"), coverPct: z.number().int().positive() }),
     z.object({ action: z.literal("approve_cover") }),
     z.object({ action: z.literal("requote") }),
+    z.object({ action: z.literal("buyer_sent") }),
     z.object({ action: z.literal("buyer_payment"), utr: utr.optional() }),
     z.object({ action: z.literal("seller_payment"), utr: utr.optional() }),
     z.object({ action: z.literal("report_hold"), utr }),
@@ -42,6 +43,8 @@ function agentsCall(id: string, a: ActionInput): { path: string; body?: unknown 
       return { path: `${t}/seller-approve` };
     case "requote":
       return { path: `${t}/requote` };
+    case "buyer_sent":
+      return { path: `${t}/buyer-sent` };
     case "buyer_payment":
       return { path: `${t}/buyer-payment`, body: a.utr ? { utr: a.utr } : {} };
     case "seller_payment":
