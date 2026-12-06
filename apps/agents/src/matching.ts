@@ -135,7 +135,7 @@ export class Matcher {
       pools: Pools;
       chain: Pick<Chain, 'reviewOf'>;
       buyer: Pick<Buyer, 'startTrade' | 'startTradeFromProof'>;
-      seller: Pick<Seller, 'setCoverChoice' | 'setPayee' | 'wallet'>;
+      seller: Pick<Seller, 'setCoverChoice' | 'setLeadInsurer' | 'setPayee' | 'wallet'>;
       log: (line: string) => void;
       /** Sends a notification; defaults to fetch. Replaced only in tests. */
       post?: (url: string, body: unknown) => Promise<{ ok: boolean }>;
@@ -307,7 +307,7 @@ export class Matcher {
    * Starts a trade with a listed buyer: the buyer's agent asks for a bank proof bound to this trade, the buyer's own
    * wallet and the seller, and the buyer is told where to sign in. The insurers then quote as for any trade.
    */
-  async startFromMatch(listingId: string, sale: { amountUsdc: number; coverHours: number; coverPct?: number; payee?: Payee }) {
+  async startFromMatch(listingId: string, sale: { amountUsdc: number; coverHours: number; coverPct?: number; leadInsurer?: InsurerKey; payee?: Payee }) {
     const l = this.get(listingId);
     if (!l) throw new Error('unknown listing');
     if (l.status !== 'listed') throw new Error(`listing is ${l.status}`);
@@ -330,6 +330,7 @@ export class Matcher {
       throw err;
     }
     if (sale.coverPct) this.d.seller.setCoverChoice(started.tradeId, sale.coverPct);
+    if (sale.leadInsurer) this.d.seller.setLeadInsurer(started.tradeId, sale.leadInsurer);
     if (sale.payee) this.d.seller.setPayee(started.tradeId, sale.payee);
     await this.notify(
       { ...l, status: 'matched', tradeId: started.tradeId },

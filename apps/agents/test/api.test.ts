@@ -72,6 +72,7 @@ server.close();
     setPayee: payees.setPayee.bind(payees),
     payee: payees.payee.bind(payees),
     setCoverChoice: () => {},
+    setLeadInsurer: () => {},
     get: (t: string) => trades.get(t),
   };
   const buyer = {

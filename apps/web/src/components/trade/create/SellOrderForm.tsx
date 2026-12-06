@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "@taintzero/ui";
-import type { AgentAccountsResponse, AgentsDashboardResponse, TradeConfig } from "@taintzero/types";
+import type { AgentAccountsResponse, AgentsDashboardResponse, InsurerKey, InsurerTerms, TradeConfig } from "@taintzero/types";
 import { useCreateTrade } from "@/lib/queries/trades";
 import { useMatches, useTradeWithBuyer } from "@/lib/queries/listings";
 import { getModelColor, getModelKey } from "@/lib/agents/models";
@@ -35,7 +35,7 @@ import {
   inputBase,
   type JumpTarget,
 } from "./formParts";
-import { LiveValue, type TicketRow } from "./OrderTicket";
+import { LiveValue, Swap, type TicketRow } from "./OrderTicket";
 import type { Loaded, OrderSpec } from "./orderSpec";
 import { InlineError } from "@/components/shared/QueryErrors";
 import { sameWallet, useTradeWallet } from "@/lib/wallet/useTradeWallet";
@@ -82,6 +82,7 @@ export function useSellOrder({
     mode: "onChange",
     defaultValues: {
       cover: "auto",
+      lead: "auto",
       coverHours: presets.includes(config.coverDuration.baseDays * 24)
         ? config.coverDuration.baseDays * 24
         : presets[0],
@@ -93,6 +94,8 @@ export function useSellOrder({
   const coverHours = Number(values.coverHours) || 0;
   const auto = !values.cover || values.cover === "auto";
   const coverPct = auto ? config.seller.preferredCoverPct : Number(values.cover);
+  const lead = values.lead && values.lead !== "auto" ? (values.lead as InsurerKey) : undefined;
+  const leadName = config.insurers.find((i) => i.key === lead)?.name;
 
   const inr = saleInr(amountUsdc, priceInr);
   // The QR code is drawn from the UPI ID once it is well formed.
@@ -149,6 +152,7 @@ export function useSellOrder({
         amountInr: saleInr(v.amountUsdc, v.priceInr),
         coverHours: v.coverHours,
         coverPct: v.cover === "auto" ? undefined : Number(v.cover),
+        leadInsurer: v.lead === "auto" ? undefined : (v.lead as InsurerKey),
         buyerName: v.buyerName || undefined,
         sellerUpiId: v.upiId,
         sellerUpiName: v.upiName || undefined,
@@ -193,6 +197,8 @@ export function useSellOrder({
       key: "insurers",
       icon: <Landmark className="h-4 w-4" />,
       label: "Insurers quoting",
+      target: "insurer",
+      swapKey: `lead-${lead ?? "auto"}`,
       value: (
         <span className="flex items-center gap-1.5">
           <span className="flex -space-x-1">
@@ -205,7 +211,7 @@ export function useSellOrder({
               />
             ))}
           </span>
-          <span>{config.insurers.map((i) => i.name).join(" · ")}</span>
+          <span>{leadName ? `${leadName} leads` : config.insurers.map((i) => i.name).join(" · ")}</span>
         </span>
       ),
     },
@@ -399,6 +405,16 @@ export function useSellOrder({
           </Field>
         </Highlight>
 
+        <Highlight id="insurer" active={highlight === "insurer"}>
+          <Field label="Insurer" hint="Leads your cover">
+            <InsurerPicker
+              insurers={config.insurers}
+              value={lead}
+              onChange={(k) => setValue("lead", k ?? "auto", CHANGE)}
+            />
+          </Field>
+        </Highlight>
+
         <Highlight id="buyer" active={highlight === "buyer"}>
           <Field label="Buyer's name" hint="Optional · checked against their bank">
             <input
@@ -427,7 +443,6 @@ export function useSellOrder({
       idleLabel: "Open protected trade",
       incompleteLabel: "Fill in the order to continue",
       pendingLabel: "Opening trade…",
-      note: "You're only charged once your agent accepts a quote.",
       error: createTrade.error?.message ?? null,
       gate: walletGate,
     },
@@ -500,6 +515,7 @@ export function useSellOrder({
           coverPct={coverPct}
           coverHours={coverHours}
           pickedCover={auto ? undefined : coverPct}
+          lead={lead}
           upi={upiReady ? { id: values.upiId!.trim(), name: values.upiName?.trim() || undefined } : undefined}
           walletGate={walletGate}
         />
@@ -514,6 +530,7 @@ function MatchedBuyers({
   coverPct,
   coverHours,
   pickedCover,
+  lead,
   upi,
   walletGate,
 }: {
@@ -522,6 +539,8 @@ function MatchedBuyers({
   coverHours: number;
   /** The seller's own cover level; the seller agent's rule decides when it is left out. */
   pickedCover?: number;
+  /** The insurer the seller picked to lead the cover. */
+  lead?: InsurerKey;
   /** The seller's UPI ID from the form, once well formed: the trade's payment QR code. */
   upi?: { id: string; name?: string };
   /** The seller's wallet step, as on the main button. */
@@ -542,6 +561,7 @@ function MatchedBuyers({
         amountUsdc,
         coverHours,
         ...(pickedCover ? { coverPct: pickedCover } : {}),
+        ...(lead ? { leadInsurer: lead } : {}),
         sellerUpiId: upi.id,
         ...(upi.name ? { sellerUpiName: upi.name } : {}),
       });
@@ -631,5 +651,51 @@ function MatchedBuyers({
         </motion.section>
       )}
     </AnimatePresence>
+  );
+}
+
+/**
+ * Auto or one insurer, as text: the raised pill slides to the pick, and one line under it morphs to that insurer's
+ * terms (from the agents' config). A picked insurer leads the cover; the seller's agent fills the rest cheapest first.
+ */
+function InsurerPicker({
+  insurers,
+  value,
+  onChange,
+}: {
+  insurers: InsurerTerms[];
+  value?: InsurerKey;
+  onChange: (key: InsurerKey | undefined) => void;
+}) {
+  const picked = insurers.find((i) => i.key === value);
+  return (
+    <div>
+      <Segmented
+        ariaLabel="Insurer"
+        layoutId="insurer-pick"
+        value={value ?? "auto"}
+        onChange={(k) => onChange(k === "auto" ? undefined : (k as InsurerKey))}
+        options={[{ value: "auto", label: "Auto" }, ...insurers.map((i) => ({ value: i.key, label: i.name }))]}
+      />
+      <p className="text-muted mt-2 min-h-[1rem] text-[11px]">
+        <Swap id={picked?.key ?? "auto"} className="gap-1.5">
+          {picked ? (
+            <>
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: getModelColor(getModelKey(picked.key)) }}
+              />
+              <span className="font-mono">{picked.ens}</span>
+              <span>
+                · <span className="capitalize">{picked.style}</span> · groups {picked.groups.join(", ")} · up to{" "}
+                {formatInr(picked.perTradeLimitInr)}
+              </span>
+            </>
+          ) : (
+            <span>Cheapest quotes first</span>
+          )}
+        </Swap>
+      </p>
+    </div>
   );
 }

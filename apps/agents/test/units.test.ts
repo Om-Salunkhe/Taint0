@@ -104,6 +104,10 @@ assert.equal(pick.coveredBps, 10000);
 assert.ok(Math.abs(pick.weightedFeeBps - 32) < 1e-9);
 assert.equal(selectQuotes([cand('alpha', 400, 10000, '1')], 300).coveredBps, 0, 'over the seller fee limit');
 assert.deepEqual(selectQuotes([cand('a', 50, 10000, '2'), cand('b', 50, 10000, '1')], 300).chosen[0].insurer, 'b', 'ties go to the earlier quote');
+// The seller's lead insurer goes first, even when dearer; the cheapest others fill the rest.
+const led = selectQuotes([cand('vanguard', 44, 7000, '3'), cand('alpha', 23, 4000, '2'), cand('sentinel', 38, 10000, '1')], 300, 'vanguard');
+assert.deepEqual(led.chosen.map((c) => [c.insurer, c.takeBps]), [['vanguard', 7000], ['alpha', 3000]]);
+assert.deepEqual(selectQuotes([cand('vanguard', 400, 10000, '1'), cand('alpha', 23, 10000, '2')], 300, 'vanguard').chosen.map((c) => c.insurer), ['alpha'], 'a lead over the fee limit is skipped');
 
 // ---- the seller's cover rule (100% preferred; 150% if ≤ 10 bps more; 80% only as a fallback) ----
 const seller = loadFileConfig().seller;

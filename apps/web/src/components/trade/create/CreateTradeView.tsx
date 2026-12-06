@@ -261,9 +261,11 @@ function OrderPage({
       </AutoHeight>
       <AutoHeight>
         <AnimatePresence mode="wait" initial={false}>
-          <motion.p key={role} {...swapIn} className="text-muted mt-3 text-center text-[11px] leading-relaxed">
-            {submit.note}
-          </motion.p>
+          {submit.note && (
+            <motion.p key={role} {...swapIn} className="text-muted mt-3 text-center text-[11px] leading-relaxed">
+              {submit.note}
+            </motion.p>
+          )}
         </AnimatePresence>
       </AutoHeight>
     </PositionCard>

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import type { CreateTradeResponse, TradeStage, TradeSummary } from "@taintzero/types";
+import type { CreateTradeResponse, InsurerKey, TradeStage, TradeSummary } from "@taintzero/types";
 import { chainOnlySummary, toTradeSummaries, withChainStatus, type RawTradesList } from "@/lib/adapters/trades";
 import { chainTradeSummary, policyStatuses, tradeKey } from "@/server/chainTrades";
-import { settle } from "@/server/contracts";
+import { INSURER_KEYS, settle } from "@/server/contracts";
 import { UPI_ID } from "@/lib/schemas/trade";
 import { AgentsApiError, agentsFetch } from "@/server/agents";
 import { forgetLive } from "@/server/memo";
@@ -99,6 +99,7 @@ const CreateTrade = z.object({
   amountInr: z.number({ required_error: "amountInr is required" }).positive("amountInr must be above 0"),
   coverHours: z.number({ required_error: "coverHours is required" }).positive("coverHours must be above 0"),
   coverPct: z.number().int().positive().optional(),
+  leadInsurer: z.enum(INSURER_KEYS as [InsurerKey, ...InsurerKey[]]).optional(),
   buyerName: z.string().trim().min(1).max(120).optional(),
   sellerUpiId: z
     .string({ required_error: "sellerUpiId is required" })

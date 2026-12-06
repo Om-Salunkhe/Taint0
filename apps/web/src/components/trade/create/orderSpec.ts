@@ -17,7 +17,8 @@ export interface OrderSpec {
     idleLabel: string;
     incompleteLabel: string;
     pendingLabel: string;
-    note: React.ReactNode;
+    /** One muted line under the submit button; left out, nothing shows. */
+    note?: React.ReactNode;
     /** Why the last submit failed; cleared when the next one starts. */
     error: string | null;
     /**
@@ -27,7 +28,7 @@ export interface OrderSpec {
     gate?: { label: string; onClick?: () => void };
   };
   ticket: Pick<OrderTicketProps, "side" | "badge" | "eyebrow" | "primary" | "secondary" | "rate" | "rows" | "protectedRows">;
-  /** Cards under the ticket (notices, matching buyers, listings). */
+  /** Cards between the form and the summary (notices, matching buyers, listings). */
   aside: React.ReactNode;
 }
 

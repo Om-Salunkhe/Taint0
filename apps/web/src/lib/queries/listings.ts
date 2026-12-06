@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import type { BuyerListing, BuyerMatch, CreateListingInput, CreateListingResponse, CreateTradeResponse } from "@taintzero/types";
+import type { BuyerListing, BuyerMatch, CreateListingInput, CreateListingResponse, CreateTradeResponse, InsurerKey } from "@taintzero/types";
 import { getJson, getPage, newIdempotencyKey, poll, postJson } from "./http";
 
 export function useListings() {
@@ -42,7 +42,7 @@ type MatchedTrade = Omit<CreateTradeResponse, "verificationUrl"> & { verificatio
 /** The seller picks a listed buyer: starts the trade in that buyer's wallet, at the buyer's price. */
 export function useTradeWithBuyer() {
   const queryClient = useQueryClient();
-  return useMutation<MatchedTrade, Error, { listingId: string; amountUsdc: number; coverHours: number; coverPct?: number; sellerUpiId: string; sellerUpiName?: string }>({
+  return useMutation<MatchedTrade, Error, { listingId: string; amountUsdc: number; coverHours: number; coverPct?: number; leadInsurer?: InsurerKey; sellerUpiId: string; sellerUpiName?: string }>({
     mutationFn: ({ listingId, ...sale }) =>
       postJson(`/api/matches/${encodeURIComponent(listingId)}/trade`, sale, "Could not start the trade with this buyer", {
         idempotencyKey: newIdempotencyKey(),

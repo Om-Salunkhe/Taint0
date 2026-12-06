@@ -35,6 +35,8 @@ const StartTrade = z.object({
   buyerName: z.string().trim().min(1).max(120).optional(),
   /** The seller's chosen cover level; the seller's rule decides when left out. */
   coverPct: z.number().int().positive().optional(),
+  /** The insurer the seller wants to lead the cover; the others fill the rest. Cheapest first when left out. */
+  leadInsurer: z.enum(INSURERS).optional(),
   /** Where the buyer pays: the seller's own UPI ID, and the name UPI apps show. Only the payment QR code carries them. */
   sellerUpiId: upiId,
   sellerUpiName: upiName.optional(),
@@ -50,7 +52,7 @@ const NewListing = z.object({
   buyerWallet: wallet.optional(),
   notifyUrl: z.string().url().max(300).optional(),
 });
-const FromMatch = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().optional(), ...SellerUpi });
+const FromMatch = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().optional(), leadInsurer: z.enum(INSURERS).optional(), ...SellerUpi });
 const NewOffer = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().default(100), ...SellerUpi });
 const Decision = z.object({ approvedBy: z.string().trim().min(1).max(80), reason: z.string().trim().min(10).max(500) });
 const LetterAccess = z.object({ signedAt: z.string().max(40), signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/) });
@@ -150,11 +152,12 @@ export function apiServer(d: {
   app.post(
     '/trades',
     wrap(async (req) => {
-      const { coverPct, sellerUpiId, sellerUpiName, ...trade } = parse(StartTrade, req.body);
+      const { coverPct, leadInsurer, sellerUpiId, sellerUpiName, ...trade } = parse(StartTrade, req.body);
       if (coverPct && !cfg.pricing.coverTiers.includes(coverPct)) throw new HttpError(400, 'BAD_REQUEST', `coverPct must be one of ${cfg.pricing.coverTiers.join(', ')}`);
       const started = await d.buyer.startTrade(trade);
       d.seller.setPayee(started.tradeId, { vpa: sellerUpiId, ...(sellerUpiName ? { name: sellerUpiName } : {}) });
       if (coverPct) d.seller.setCoverChoice(started.tradeId, coverPct);
+      if (leadInsurer) d.seller.setLeadInsurer(started.tradeId, leadInsurer);
       return started;
     }),
   );

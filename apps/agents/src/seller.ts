@@ -9,7 +9,7 @@
 import type { Client } from '@hiero-ledger/sdk';
 import type { Meta } from './bus.js';
 import { ContractsNotReady, type Chain, type Pick as PolicyPick } from './chain.js';
-import type { Config, FileConfig } from './config.js';
+import type { Config, FileConfig, InsurerKey } from './config.js';
 import type { EnsDirectory } from './ens.js';
 import {
   holdHash,
@@ -48,9 +48,14 @@ export interface Candidate {
   offerIndex: number;
 }
 
-/** At one cover level: cheapest first (earlier on ties); fill the cover from each offer's largest share. Pure. */
-export function selectQuotes(offers: Candidate[], maxFeeBps: number) {
-  const eligible = offers.filter((q) => q.feeBps <= maxFeeBps).sort((a, b) => a.feeBps - b.feeBps || a.consensusTs.localeCompare(b.consensusTs));
+/**
+ * At one cover level: cheapest first (earlier on ties); fill the cover from each offer's largest share. The seller's
+ * lead insurer, when it quoted within the fee limit, goes first and the others fill the rest. Pure.
+ */
+export function selectQuotes(offers: Candidate[], maxFeeBps: number, lead?: string) {
+  const eligible = offers
+    .filter((q) => q.feeBps <= maxFeeBps)
+    .sort((a, b) => Number(b.insurer === lead) - Number(a.insurer === lead) || a.feeBps - b.feeBps || a.consensusTs.localeCompare(b.consensusTs));
   let left = 10_000;
   const chosen: (Candidate & { takeBps: number })[] = [];
   for (const q of eligible) {
@@ -68,10 +73,11 @@ export function selectQuotes(offers: Candidate[], maxFeeBps: number) {
  * The seller's rule for the cover level: the preferred level (100%) fully covered at the lowest weighted fee;
  * upgraded to the higher level (150%) when that costs at most `upgradeMaxExtraBps` more; the higher level when the
  * preferred one can't be filled; the fallback level (80%) only when neither can. When the seller chose a level
- * (`wanted`), only that level will do. Pure, for tests.
+ * (`wanted`), only that level will do. A lead insurer (`lead`, the insurer's account) is taken first at every level.
+ * Pure, for tests.
  */
-export function chooseCover(offers: Candidate[], s: FileConfig['seller'], wanted?: number) {
-  const at = (coverPct: number) => ({ coverPct, ...selectQuotes(offers.filter((o) => o.coverPct === coverPct), s.maxFeeBps) });
+export function chooseCover(offers: Candidate[], s: FileConfig['seller'], wanted?: number, lead?: string) {
+  const at = (coverPct: number) => ({ coverPct, ...selectQuotes(offers.filter((o) => o.coverPct === coverPct), s.maxFeeBps, lead) });
   const full = (x: { coveredBps: number }) => x.coveredBps === 10_000;
   if (wanted) {
     const chosen = at(wanted);
@@ -197,6 +203,17 @@ export class Seller {
     return this.d.store.workflow<{ coverPct: number }>('choice', tradeId)?.coverPct;
   }
 
+  /** The insurer the seller wants to lead a trade's cover (its key); the others fill what it doesn't take. */
+  setLeadInsurer(tradeId: string, insurer: InsurerKey) {
+    if (this.get(tradeId)?.decision?.outcome === 'insured') throw new Error('the trade is already insured');
+    this.d.store.saveWorkflow('lead', tradeId, { insurer });
+    return { tradeId, insurer };
+  }
+
+  leadInsurer(tradeId: string): InsurerKey | undefined {
+    return this.d.store.workflow<{ insurer: InsurerKey }>('lead', tradeId)?.insurer;
+  }
+
   /**
    * Where the buyer pays for a trade: the UPI ID the seller gave when opening it. Kept apart from the seller workflow,
    * so GET /trades never carries it; only the payment QR code (upiUri) does, while the buyer has to pay.
@@ -296,7 +313,8 @@ export class Seller {
     const { valid, rejected } = await this.validQuotes(t, opts.late);
     for (const r of rejected) this.note(t, `quote rejected: ${r}`);
     const wanted = this.coverChoice(tradeId);
-    const pick = chooseCover(valid, cfg.seller, wanted);
+    const leadKey = this.leadInsurer(tradeId);
+    const pick = chooseCover(valid, cfg.seller, wanted, leadKey && cfg.accounts[leadKey].id);
     const amountInr = Number(t.request.amountPaise) / 100;
 
     let outcome: 'insured' | 'declined' = 'insured';

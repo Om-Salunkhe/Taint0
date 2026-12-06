@@ -11,7 +11,7 @@ export const inputBase =
   "border-tint/[0.1] bg-transparent text-foreground placeholder:text-subtle focus:border-brand rounded-xl border transition-colors focus:outline-none";
 
 /** Fields the preview ticket can jump to. */
-export type JumpTarget = "amount" | "price" | "upi" | "cover" | "level" | "buyer";
+export type JumpTarget = "amount" | "price" | "upi" | "cover" | "level" | "insurer" | "buyer";
 
 export function Field({
   label,
@@ -169,10 +169,7 @@ export function NetworkRow({ network, ready }: { network: string; ready: boolean
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-foreground-muted text-xs font-medium">Network</span>
       <span className="text-foreground flex flex-wrap items-center gap-1.5 text-xs font-medium sm:text-sm">
-        <span className="bg-tint/[0.08] flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold">
-          ℏ
-        </span>
-        <span className="capitalize">Hedera {network}</span>
+        <span className="capitalize">{network}</span>
         <span className={`text-xs font-normal ${ready ? "text-success-light" : "text-warning-light"}`}>
           · {ready ? "Contracts live" : "Contracts not deployed"}
         </span>
@@ -259,9 +256,10 @@ const columnVariants = {
 };
 
 /**
- * Wide screens: the form and position on the left, the ticket (sticky) and its notes on the right. Small screens: one
- * column that reads top to bottom: the form, the ticket it builds, then the position with the submit button, then
- * the notes. The ticket and notes are placed in both spots and CSS shows one, so nothing re-mounts on resize.
+ * Wide screens: the form, its notes (notices, matching buyers, listings) and the summary on the left, the ticket
+ * (sticky) on the right. Small screens: one column that reads top to bottom: the form, the ticket it builds, the
+ * notes, then the summary with the submit button. The ticket is placed in both spots and CSS shows one, so nothing
+ * re-mounts on resize.
  */
 export function OrderLayout({
   form,
@@ -279,8 +277,9 @@ export function OrderLayout({
       <motion.div custom={0} variants={columnVariants} initial="hidden" animate="visible" className="space-y-4 lg:col-span-7">
         {form}
         <div className="lg:hidden">{ticket}</div>
+        {/* Takes no gap while it has nothing to show (no notice, error or panel). */}
+        <div className="[&:not(:has(section,p,[role=alert]))]:hidden">{aside}</div>
         {position}
-        <div className="space-y-4 lg:hidden">{aside}</div>
       </motion.div>
       <motion.div
         custom={1}
@@ -290,7 +289,6 @@ export function OrderLayout({
         className="hidden space-y-4 lg:sticky lg:top-24 lg:col-span-5 lg:block"
       >
         {ticket}
-        {aside}
       </motion.div>
     </div>
   );

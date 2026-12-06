@@ -324,6 +324,8 @@ export interface CreateTradeInput {
   coverHours: number;
   /** Leave out to let the seller's agent choose by its rule. */
   coverPct?: number;
+  /** The insurer to lead the cover; the others fill the rest. Leave out for cheapest first. */
+  leadInsurer?: InsurerKey;
   buyerName?: string;
   /** Where the buyer pays: the seller's own UPI ID. Only this trade's payment QR code carries it. */
   sellerUpiId: string;

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { CreateTradeResponse } from "@taintzero/types";
+import type { CreateTradeResponse, InsurerKey } from "@taintzero/types";
+import { INSURER_KEYS } from "@/server/contracts";
 import { agentsFetch } from "@/server/agents";
 import { forgetLive } from "@/server/memo";
 import { created, idempotent, parseBody, parseId, route } from "@/server/api";
@@ -13,6 +14,7 @@ const Sale = z.object({
   amountUsdc: z.number({ required_error: "amountUsdc is required" }).positive("amountUsdc must be above 0"),
   coverHours: z.number({ required_error: "coverHours is required" }).positive("coverHours must be above 0"),
   coverPct: z.number().int().positive().optional(),
+  leadInsurer: z.enum(INSURER_KEYS as [InsurerKey, ...InsurerKey[]]).optional(),
   /** Where the buyer pays: the trade's payment QR code is drawn from it (as for POST /api/trades). */
   sellerUpiId: z
     .string({ required_error: "sellerUpiId is required" })

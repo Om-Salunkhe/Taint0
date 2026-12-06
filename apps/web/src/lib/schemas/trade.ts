@@ -23,6 +23,8 @@ export function buildSellSchema(config: TradeConfig) {
       .max(maxCover, `At most ${maxCover} hours (${Math.round(maxCover / 24)} days)`),
     /** "auto": the seller's agent picks the level by its rule. */
     cover: z.union([z.literal("auto"), z.enum(config.coverLevels.map(String) as [string, ...string[]])]),
+    /** "auto": cheapest quotes first; an insurer key: that insurer leads the cover. */
+    lead: z.union([z.literal("auto"), z.enum(config.insurers.map((i) => i.key) as [string, ...string[]])]),
     buyerName: z.string().trim().max(120).optional(),
     upiId: z.string().trim().min(1, "Enter your UPI ID").max(100, "At most 100 characters").regex(UPI_ID, "A UPI ID looks like name@bank"),
     upiName: z.string().trim().max(60, "At most 60 characters").optional(),

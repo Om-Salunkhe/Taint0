@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS workflows (role TEXT NOT NULL, trade_id TEXT NOT NULL
  * offer, until it is matched); private, never served but as the payment QR code. `listing`: a buyer in the matching
  * agent's directory.
  */
-export type WorkflowRole = 'buyer' | 'seller' | 'recovery' | 'choice' | 'payee' | 'offer-payee' | 'listing' | 'offer' | 'review';
+export type WorkflowRole = 'buyer' | 'seller' | 'recovery' | 'choice' | 'lead' | 'payee' | 'offer-payee' | 'listing' | 'offer' | 'review';
 
 export interface StoredMessage {
   topic: TopicName;

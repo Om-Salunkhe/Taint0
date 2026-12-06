@@ -56,7 +56,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `GET /api/accounts` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed`. `Cache-Control: no-store` |
 | `GET /api/pools` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
 | `GET /api/trades` | agents `GET /trades`, each row checked against the contracts' events (`syncing`, the USDC Escrow locked); `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset`. **Works with the agents down**: the trades with a policy, from the contracts alone, and `X-Agents-Online: false` |
-| `POST /api/trades` | agents `POST /trades`, with the seller's own UPI ID (`sellerUpiId`, required; `sellerUpiName`); 201 + `Location: /api/trades/{id}` |
+| `POST /api/trades` | agents `POST /trades`, with the seller's own UPI ID (`sellerUpiId`, required; `sellerUpiName`) and an optional `leadInsurer` (the seller's agent takes that insurer's offer first, the cheapest others fill the rest); 201 + `Location: /api/trades/{id}` |
 | `GET /api/trades/{id}` | agents `GET /trades/:id` and the contracts at once (`src/server/trades.ts`): the money facts (amounts, cover, fees, shares, escrow, buyer lock, claim, transactions) come from PolicyManager, Escrow and BuyerLock (`src/server/chainTrades.ts`), the workflow from the agents; `syncing` when they disagree. **Works with the agents down** once the trade has a policy (`agentsOnline: false`). Its ETag is the trade's version |
 | `POST /api/trades/{id}/actions` | `{ action, ... }` → the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; `If-Match` → 412 `TRADE_CHANGED` |
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
@@ -115,7 +115,7 @@ position card show the look, the motion and the data states every page should ha
   `components/shared` has `QueryErrors` (`RefreshError`, `InlineError`, `OfflineBanner`), `StatusTag`, `HelpDrawer`, `CopyField`;
   `trade/create/formParts.tsx` has `Field`, `Segmented`, `Highlight`, `AutoHeight`, `Notice`, `PositionCard`.
 - **Mobile first.** Every layout works at 360 px. Two columns become one column in reading order (see `OrderLayout`:
-  form, ticket, summary with the submit button, then notes), not tabs and not a squeezed grid.
+  form, ticket, notes and matching buyers, then the summary with the submit button), not tabs and not a squeezed grid.
 
 ### Motion (framer-motion)
 
