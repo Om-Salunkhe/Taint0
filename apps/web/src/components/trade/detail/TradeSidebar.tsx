@@ -62,18 +62,18 @@ export function TradeSidebar({ trade }: { trade: TradeDetail }) {
             </Row>
           )}
           {lockBps > 0 && (
-            <Row label="Kept back from the buyer">
+            <Row label="Held from the buyer">
               {formatUsdc((trade.amountUsdc * lockBps) / 10_000)} USDC ({bpsPct(lockBps)})
             </Row>
           )}
-          {trade.buyerName && <Row label="Buyer named">{trade.buyerName}</Row>}
+          {trade.buyerName && <Row label="Buyer">{trade.buyerName}</Row>}
         </dl>
       </section>
 
       <section className="border-tint/[0.08] bg-surface space-y-2 rounded-2xl border p-4 sm:p-5">
         <h2 className="text-foreground text-sm font-semibold">On Hedera</h2>
         {trade.transactions.length === 0 ? (
-          <p className="text-muted text-xs">No contract transaction yet.</p>
+          <p className="text-muted text-xs">No transactions yet.</p>
         ) : (
           <ul className="space-y-1.5 text-xs">
             {trade.transactions.map((t) => (
@@ -100,8 +100,8 @@ export function TradeSidebar({ trade }: { trade: TradeDetail }) {
 
       {(trade.evidence.length > 0 || Object.keys(trade.traces).length > 0) && (
         <section className="border-tint/[0.08] bg-surface space-y-2 rounded-2xl border p-4 sm:p-5">
-          <h2 className="text-foreground text-sm font-semibold">Proofs and traces</h2>
-          <p className="text-muted text-[11px]">Only hashes are public. Anyone can check them against the evidence service and the agents.</p>
+          <h2 className="text-foreground text-sm font-semibold">Proof hashes</h2>
+          <p className="text-muted text-[11px]">Only hashes are public, so anyone can verify them.</p>
           <ul className="space-y-1.5 text-xs">
             {trade.evidence.map((e) => (
               <li key={`${e.kind}-${e.attestationHash}`} className="flex items-center justify-between gap-2">

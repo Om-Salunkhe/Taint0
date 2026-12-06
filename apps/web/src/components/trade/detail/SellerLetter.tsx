@@ -28,7 +28,7 @@ export function SellerLetter({ tradeId }: { tradeId: string }) {
     try {
       const signedAt = new Date().toISOString();
       const signature = await signMessage({ message: letterMessage(tradeId, signedAt) });
-      const r = await postJson<{ letter: string }>(`/api/trades/${encodeURIComponent(tradeId)}/letter`, { signedAt, signature }, "Could not open the letter");
+      const r = await postJson<{ letter: string }>(`/api/trades/${encodeURIComponent(tradeId)}/letter`, { signedAt, signature }, "Couldn't open the letter");
       setLetter(r.letter);
     } catch (err) {
       setError((err as Error).message);
@@ -45,7 +45,7 @@ export function SellerLetter({ tradeId }: { tradeId: string }) {
       {letter ? (
         <pre className="text-foreground-secondary font-sans whitespace-pre-wrap">{letter}</pre>
       ) : !isConnected ? (
-        <p className="text-muted">Connect the seller&apos;s wallet to read it: it names the seller&apos;s UPI reference.</p>
+        <p className="text-muted">Connect the seller&apos;s wallet to read it. It includes the payment&apos;s UPI reference.</p>
       ) : !isSeller ? (
         <p className="text-muted">
           Only the seller&apos;s wallet{seller ? ` (${shortAddress(seller)})` : ""} can read this letter. The connected wallet is{" "}

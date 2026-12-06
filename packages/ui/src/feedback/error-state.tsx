@@ -11,8 +11,8 @@ export interface ErrorStateProps {
 }
 
 export function ErrorState({
-  title = "Something went wrong",
-  message = "An error occurred while loading this data. Please try again.",
+  title = "Couldn't load this",
+  message = "Try again in a moment.",
   onRetry,
   className,
 }: ErrorStateProps) {
@@ -26,10 +26,10 @@ export function ErrorState({
       <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-danger/30 bg-danger/10 text-danger-light">
         <AlertTriangle className="h-5 w-5" />
       </div>
-      <h3 className="mt-4 font-mono text-sm font-medium text-danger-tint">
+      <h3 className="mt-4 text-sm font-semibold text-foreground">
         {title}
       </h3>
-      <p className="mt-1.5 max-w-sm text-xs font-light text-muted leading-relaxed">
+      <p className="mt-1.5 max-w-sm text-xs text-muted leading-relaxed">
         {message}
       </p>
       {onRetry && (
@@ -39,7 +39,7 @@ export function ErrorState({
           className="mt-4 gap-2 text-xs border-danger/30 hover:bg-danger/10"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>Retry</span>
+          <span>Try again</span>
         </Button>
       )}
     </div>

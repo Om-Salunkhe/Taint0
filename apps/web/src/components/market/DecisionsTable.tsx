@@ -222,7 +222,7 @@ export function DecisionsTable({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search trade, insurer or group..."
+              placeholder="Search trade, insurer or group"
               aria-label="Search quotes by trade, insurer or risk group"
               className="border-line bg-surface-inset text-foreground placeholder:text-subtle focus-visible:border-brand focus-visible:ring-brand/30 h-9 w-full rounded-xl border pr-8 pl-9 text-xs transition-colors outline-none focus-visible:ring-2 [&::-webkit-search-cancel-button]:hidden"
             />
@@ -274,11 +274,11 @@ export function DecisionsTable({
         ) : events.length === 0 ? (
           <div className="p-4">
             <EmptyState
-              title="No events found"
+              title={hasActiveFilters ? "No matches" : "No quotes yet"}
               description={
                 hasActiveFilters
-                  ? "No quotes match your current filters."
-                  : "No insurer has quoted a trade yet."
+                  ? "Try another filter or search."
+                  : "Quotes appear here as insurers price trades."
               }
             />
           </div>
@@ -362,11 +362,11 @@ export function DecisionsTable({
           emptyState={
             <div className="pb-8">
               <EmptyState
-                title="No events found"
+                title={hasActiveFilters ? "No matches" : "No quotes yet"}
                 description={
                   hasActiveFilters
-                    ? "No quotes match your current filters."
-                    : "No insurer has quoted a trade yet."
+                    ? "Try another filter or search."
+                    : "Quotes appear here as insurers price trades."
                 }
               />
             </div>

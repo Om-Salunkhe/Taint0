@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ExternalLink, X } from "lucide-react";
-import { ErrorState, Skeleton, toast } from "@taintzero/ui";
-import { InlineError, RefreshError } from "@/components/shared/QueryErrors";
+import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { EmptyState, ErrorState, Link, Skeleton, toast } from "@taintzero/ui";
+import { InlineError, OfflineBanner, RefreshError } from "@/components/shared/QueryErrors";
+import { HttpError, isServiceDown } from "@/lib/queries/http";
 import type { TradeRole } from "@taintzero/types";
 import { ToneTag } from "@/components/shared/StatusTag";
 import { Segmented, formatInr, formatUsdc } from "@/components/trade/create/formParts";
@@ -41,7 +42,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
       if (result.verificationUrl) {
         setProofUrl(result.verificationUrl);
         window.open(result.verificationUrl, "_blank", "noopener,noreferrer");
-        toast.success(`${label}: finish it on the page that opened`);
+        toast.success(`${label}. Finish it in the tab that just opened.`);
       } else {
         toast.success(label);
       }
@@ -65,17 +66,37 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
     );
   }
 
-  // A failed refresh keeps the trade on screen (with a banner below); only a trade that never loaded shows an error.
+  // A failed refresh keeps the trade on screen (with a banner); only a trade that never loaded shows an error.
   if (!trade) {
+    const missing = error instanceof HttpError && error.status === 404;
     return (
-      <ErrorState
-        title="Trade not available"
-        message={error?.message ?? "This trade could not be loaded."}
-        onRetry={() => void refetch()}
-        className="mx-auto max-w-md"
-      />
+      <div className="mx-auto w-full max-w-3xl space-y-4">
+        <BackToTrades />
+        {missing ? (
+          <EmptyState title="Trade not found" description={`There's no trade with the ID ${tradeId}. Check the link.`} />
+        ) : isServiceDown(error) ? (
+          <>
+            <OfflineBanner
+              title="Agents are offline"
+              message="This trade will load as soon as they're back. This page checks again on its own."
+              onRetry={() => void refetch()}
+              busy={isFetching}
+            />
+            <EmptyState title={tradeId} description="Trade details are unavailable right now." />
+          </>
+        ) : (
+          <ErrorState
+            title="Couldn't open this trade"
+            message={error?.message ?? "Try again in a moment."}
+            onRetry={() => void refetch()}
+          />
+        )}
+      </div>
     );
   }
+
+  // The agents stopped answering after the trade loaded: keep it on screen, but no step can run until they're back.
+  const offline = isError && isServiceDown(error);
 
   const actions = trade.actions[role];
   const other: TradeRole = role === "seller" ? "buyer" : "seller";
@@ -89,16 +110,25 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
       transition={{ duration: 0.3 }}
       className="mx-auto w-full max-w-7xl space-y-6 pb-10"
     >
+      <BackToTrades />
+      {offline && (
+        <OfflineBanner
+          title="Agents are offline"
+          message={`Showing this trade as of ${new Date(dataUpdatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Actions are paused until they're back.`}
+          onRetry={() => void refetch()}
+          busy={isFetching}
+        />
+      )}
       <RefreshError
         what="trade"
-        error={isError ? error : null}
+        error={isError && !offline ? error : null}
         updatedAt={dataUpdatedAt}
         onRetry={() => void refetch()}
         busy={isFetching}
       />
       {!config && configQuery.isError && (
         <InlineError
-          message={`Couldn't load the trade settings, so cover levels and the quote window are missing below: ${configQuery.error.message}`}
+          message={`Couldn't load the trade settings, so cover levels may be missing below. ${configQuery.error.message}`}
           onRetry={() => void configQuery.refetch()}
           busy={configQuery.isFetching}
         />
@@ -116,7 +146,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
           </p>
         </div>
         <div className="space-y-1.5">
-          <div className="w-56">
+          <div className="w-full sm:w-56">
             <Segmented<TradeRole>
               ariaLabel="View as"
               value={role}
@@ -128,16 +158,14 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
             />
           </div>
           {otherHasActions && actions.length === 0 && (
-            <p className="text-warning-light text-right text-xs">The {other} has a step to take: switch view.</p>
+            <p className="text-warning-light text-xs lg:text-right">Waiting on the {other}. Switch view to act for them.</p>
           )}
         </div>
       </header>
 
       {proofUrl && (
         <div className="border-brand/30 bg-brand/[0.06] flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs">
-          <span className="text-foreground-secondary">
-            A proof page was opened. If your browser blocked it, open it here and sign in to the bank there.
-          </span>
+          <span className="text-foreground-secondary">We opened your bank sign-in in a new tab. Don&apos;t see it?</span>
           <div className="flex items-center gap-2">
             <a
               href={proofUrl}
@@ -145,7 +173,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
               rel="noopener noreferrer"
               className="text-brand-muted hover:text-brand inline-flex items-center gap-1 font-semibold"
             >
-              Open proof page <ExternalLink className="h-3 w-3" />
+              Open it <ExternalLink className="h-3 w-3" />
             </a>
             <button type="button" aria-label="Dismiss" onClick={() => setProofUrl(null)} className="text-muted hover:text-foreground">
               <X className="h-3.5 w-3.5" />
@@ -155,18 +183,31 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
       )}
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-7">
+        {/* A disabled fieldset disables every button and input inside it, so no step runs while the agents are down. */}
+        <fieldset disabled={offline} className="min-w-0 space-y-4 lg:col-span-7">
           <BankCheckCard {...stepProps} />
           <QuotesCard {...stepProps} />
           <PaymentCard {...stepProps} />
           <CoverCard {...stepProps} />
           <RecoveryCard {...stepProps} />
           <TimelineCard trade={trade} />
-        </div>
+        </fieldset>
         <div className="lg:sticky lg:top-24 lg:col-span-5">
           <TradeSidebar trade={trade} />
         </div>
       </div>
     </motion.div>
+  );
+}
+
+function BackToTrades() {
+  return (
+    <Link
+      href="/trades"
+      animated={false}
+      className="text-muted hover:text-foreground inline-flex items-center gap-1.5 text-xs font-medium transition-colors"
+    >
+      <ArrowLeft className="h-3.5 w-3.5" /> All trades
+    </Link>
   );
 }

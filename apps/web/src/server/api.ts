@@ -55,25 +55,25 @@ function toProblem(err: unknown): Problem {
   if (err instanceof AgentsApiError) {
     switch (true) {
       case err.code === "AGENTS_UNAVAILABLE":
-        return new Problem(503, err.code, "Agents unavailable", err.message, { headers: { "Retry-After": "5" } });
+        return new Problem(503, err.code, "Agents offline", err.message, { headers: { "Retry-After": "5" } });
       case err.code === "AGENTS_TIMEOUT":
-        return new Problem(504, err.code, "Agents timed out", err.message);
+        return new Problem(504, err.code, "Agents too slow", err.message);
       // The agents' 401/403 is this server's misconfiguration, not the caller's: never pass it on as a login prompt.
       case err.status === 401 || err.status === 403:
-        return new Problem(502, "UPSTREAM_MISCONFIGURED", "Agents refused this server", err.message);
+        return new Problem(502, "UPSTREAM_MISCONFIGURED", "Agents service misconfigured", err.message);
       case err.status === 404:
         return new Problem(404, "NOT_FOUND", "Not found", err.message);
       case err.status === 409:
         return new Problem(409, err.code === `HTTP_409` ? "CONFLICT" : err.code, "Not possible right now", err.message);
       case err.status === 400 || err.status === 422:
-        return new Problem(422, "VALIDATION_FAILED", "Rejected by the agents", err.message);
+        return new Problem(422, "VALIDATION_FAILED", "Not accepted", err.message);
       case err.status === 429:
         return new Problem(429, "RATE_LIMITED", "Too many requests", err.message, { headers: { "Retry-After": "5" } });
       default:
-        return new Problem(502, "UPSTREAM_ERROR", "The agents failed", err.message);
+        return new Problem(502, "UPSTREAM_ERROR", "Agents error", err.message);
     }
   }
-  return new Problem(500, "INTERNAL", "Internal error", "Something went wrong on the server. Quote the request ID if you report it.");
+  return new Problem(500, "INTERNAL", "Server error", "The app server hit an unexpected problem. Try again in a moment.");
 }
 
 // ---------------------------------------------------------------- request checks
@@ -84,7 +84,7 @@ export function parseBody<S extends ZodTypeAny>(text: string, schema: S): z.infe
   try {
     json = text ? JSON.parse(text) : undefined;
   } catch {
-    throw new Problem(400, "MALFORMED_JSON", "Malformed JSON", "The request body is not valid JSON.");
+    throw new Problem(400, "MALFORMED_JSON", "Malformed JSON", "The app sent a request the server couldn't read. Reload the page and try again.");
   }
   const parsed = schema.safeParse(json);
   if (!parsed.success) {
@@ -235,7 +235,7 @@ function rateLimit(request: Request, kind: keyof typeof LIMITS): void {
   w.count += 1;
   if (w.count > LIMITS[kind]) {
     const retry = Math.ceil((w.start + 60_000 - now) / 1000);
-    throw new Problem(429, "RATE_LIMITED", "Too many requests", `Too many ${kind}s: try again in ${retry} s.`, {
+    throw new Problem(429, "RATE_LIMITED", "Too many requests", `You're going a bit fast. Wait ${retry} seconds and try again.`, {
       headers: { "Retry-After": String(retry) },
     });
   }
@@ -247,7 +247,7 @@ function sameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
   const crossSite = site === "cross-site" || (origin !== null && host !== null && new URL(origin).host !== host);
-  if (crossSite) throw new Problem(403, "CROSS_ORIGIN", "Forbidden", "This API only accepts writes from this app's own pages.");
+  if (crossSite) throw new Problem(403, "CROSS_ORIGIN", "Forbidden", "This action only works from the app's own pages.");
 }
 
 // ---------------------------------------------------------------- idempotency
@@ -279,10 +279,10 @@ export async function idempotent(request: Request, body: string, run: () => Prom
   const seen = idem.get(scoped);
   if (seen) {
     if (seen.fingerprint !== fingerprint) {
-      throw new Problem(422, "IDEMPOTENCY_KEY_REUSED", "Idempotency-Key reused", "This Idempotency-Key was used with a different request body.");
+      throw new Problem(422, "IDEMPOTENCY_KEY_REUSED", "Idempotency-Key reused", "This request was already sent with different details. Reload the page and try again.");
     }
     if (!seen.response) {
-      throw new Problem(409, "REQUEST_IN_PROGRESS", "Request in progress", "The first request with this Idempotency-Key is still running.", {
+      throw new Problem(409, "REQUEST_IN_PROGRESS", "Request in progress", "Your last click is still being processed. Wait a moment.", {
         headers: { "Retry-After": "1" },
       });
     }

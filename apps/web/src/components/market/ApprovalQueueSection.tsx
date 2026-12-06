@@ -25,11 +25,11 @@ export function ApprovalQueueSection({ approvals, insurers, isPending, onDecide 
           <CheckCircle2 className="text-success-light h-4 w-4 shrink-0" />
           <span className="text-foreground font-medium">Approval queue</span>
           <Tag variant="success" size="sm">
-            Clear
+            All clear
           </Tag>
         </div>
         <span className="text-muted text-2xs sm:text-xs">
-          No trades above an insurer&apos;s approval size are waiting
+          Nothing is waiting for a review
         </span>
       </div>
     );
@@ -42,11 +42,11 @@ export function ApprovalQueueSection({ approvals, insurers, isPending, onDecide 
           <ShieldAlert className="text-warning-light h-4 w-4 shrink-0" />
           <h2 className="text-foreground text-xs font-semibold sm:text-sm">Approval queue</h2>
           <Tag variant="warning" size="sm" dot>
-            A person decides
+            Needs review
           </Tag>
         </div>
 
-        <span className="text-warning-light font-mono text-xs tabular-nums">{pendingItems.length} pending</span>
+        <span className="text-warning-light font-mono text-xs tabular-nums">{pendingItems.length} waiting</span>
       </div>
 
       <div className="divide-line-subtle divide-y">

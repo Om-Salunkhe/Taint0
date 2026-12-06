@@ -2,12 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Skeleton, ErrorState, toast } from "@taintzero/ui";
+import { EmptyState, Skeleton, ErrorState, toast } from "@taintzero/ui";
 import { AgentsHeader } from "@/components/market/AgentsHeader";
 import { PoolsSection } from "@/components/market/PoolsSection";
 import { ApprovalQueueSection } from "@/components/market/ApprovalQueueSection";
 import { DecisionsTable } from "@/components/market/DecisionsTable";
-import { RefreshError } from "@/components/shared/QueryErrors";
+import { OfflineBanner, RefreshError } from "@/components/shared/QueryErrors";
+import { isServiceDown } from "@/lib/queries/http";
 import { useAgentsDashboard, useApprovalDecision } from "@/lib/queries/agents";
 
 export function AgentsArenaView() {
@@ -53,8 +54,8 @@ export function AgentsArenaView() {
       await approvalDecision.mutateAsync({ approvalId, decision });
       toast.success(
         decision === "approve"
-          ? "Approved: the insurer is quoting the trade again"
-          : "Rejected",
+          ? "Approved. The insurer will quote this trade now."
+          : "Rejected. The insurer won't quote this trade.",
       );
     } catch (err) {
       toast.error((err as Error).message);
@@ -79,17 +80,34 @@ export function AgentsArenaView() {
     );
   }
 
+  // Nothing loaded: keep the page's heading and say why below it, instead of replacing the page.
   if (!data) {
     return (
-      <ErrorState
-        title="Could not load the insurers"
-        message={error?.message ?? "The agents service did not answer."}
-        onRetry={() => {
-          void refetch();
-        }}
-      />
+      <div className="min-w-0 space-y-6">
+        <AgentsHeader />
+        {isServiceDown(error) ? (
+          <>
+            <OfflineBanner
+              title="Agents are offline"
+              message="Quotes, pools and approvals will show up as soon as they're back. This page checks again on its own."
+              onRetry={() => void refetch()}
+              busy={isFetching}
+            />
+            <EmptyState title="Insurers unavailable" description="Nothing to show until the agents are back online." />
+          </>
+        ) : (
+          <ErrorState
+            title="Couldn't load the insurers"
+            message={error?.message ?? "Try again in a moment."}
+            onRetry={() => void refetch()}
+          />
+        )}
+      </div>
     );
   }
+
+  // Loaded once, then the agents stopped answering: keep the data, pause decisions.
+  const offline = isError && isServiceDown(error);
 
   return (
     <motion.div
@@ -98,9 +116,17 @@ export function AgentsArenaView() {
       transition={{ duration: 0.3 }}
       className="min-w-0 space-y-6"
     >
+      {offline && (
+        <OfflineBanner
+          title="Agents are offline"
+          message={`Showing data from ${new Date(dataUpdatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Approvals are paused until they're back.`}
+          onRetry={() => void refetch()}
+          busy={isFetching}
+        />
+      )}
       <RefreshError
         what="insurers"
-        error={isError ? error : null}
+        error={isError && !offline ? error : null}
         updatedAt={dataUpdatedAt}
         onRetry={() => void refetch()}
         busy={isFetching}
@@ -116,7 +142,7 @@ export function AgentsArenaView() {
       <ApprovalQueueSection
         approvals={data.approvals}
         insurers={data.insurers}
-        isPending={approvalDecision.isPending}
+        isPending={approvalDecision.isPending || offline}
         onDecide={(approvalId, decision) => {
           void handleDecision(approvalId, decision);
         }}

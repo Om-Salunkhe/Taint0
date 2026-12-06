@@ -20,22 +20,22 @@ const FOOTER_COLUMNS: FooterColumn[] = [
   {
     title: "PROTOCOL",
     links: [
-      { label: "Agent Arena", href: "/agents" },
-      { label: "Agent Architecture", href: "/agents/info" },
-      { label: "Trades & Claims", href: "/trades" },
-      { label: "Make a trade", href: "/new" },
+      { label: "Insurers", href: "/agents" },
+      { label: "How the agents work", href: "/agents/info" },
+      { label: "Trades", href: "/trades" },
+      { label: "New trade", href: "/new" },
     ],
   },
   {
     title: "DEVELOPERS",
     links: [
       {
-        label: "GitHub Repository",
+        label: "GitHub",
         href: "https://github.com/Om-Salunkhe/Taint0",
         external: true,
       },
       {
-        label: "HashScan Testnet Explorer",
+        label: "HashScan (testnet)",
         href: "https://hashscan.io/testnet",
         external: true,
       },

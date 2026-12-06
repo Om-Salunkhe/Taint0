@@ -17,11 +17,8 @@ export default function AppError({
   return (
     <div className="flex w-full flex-1 items-center justify-center py-16">
       <ErrorState
-        title="Application View Error"
-        message={
-          error.message ||
-          "An unexpected error occurred while rendering this view."
-        }
+        title="This page didn't load"
+        message="Something on this page broke while loading. Try again, or go back and reopen it."
         onRetry={reset}
         className="max-w-md"
       />

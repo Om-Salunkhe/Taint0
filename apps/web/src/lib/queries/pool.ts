@@ -8,7 +8,7 @@ import { getJson, poll } from "./http";
 export function usePoolOverview() {
   return useQuery<PoolOverviewResponse>({
     queryKey: ["pool"],
-    queryFn: () => getJson("/api/pools", "Could not load the pools"),
+    queryFn: () => getJson("/api/pools", "Couldn't load the pools"),
     refetchInterval: poll(10_000),
   });
 }

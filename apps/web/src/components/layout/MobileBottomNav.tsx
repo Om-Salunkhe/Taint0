@@ -18,10 +18,10 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  { label: "New", href: "/new", icon: Plus },
+  { label: "Trades", href: "/trades", icon: BarChart3 },
   { label: "Insurers", href: "/agents", icon: Bot },
-  { label: "New Trade", href: "/new", icon: Plus },
-  { label: "My Trades", href: "/trades", icon: BarChart3 },
-  { label: "Pool", href: "/pool", icon: Landmark },
+  { label: "Pools", href: "/pool", icon: Landmark },
 ];
 
 export interface MobileBottomNavProps {
@@ -74,17 +74,17 @@ export function MobileBottomNav({ variant = "app" }: MobileBottomNavProps) {
       aria-label="Mobile Navigation"
       onFocusCapture={() => setHidden(false)}
       className={[
-        "pointer-events-none fixed inset-x-0 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4 md:hidden",
+        "pointer-events-none fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:hidden",
         "transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
         hidden
-          ? "translate-y-[calc(100%_+_2rem_+_env(safe-area-inset-bottom))]"
+          ? "translate-y-[calc(100%_+_1.5rem_+_env(safe-area-inset-bottom))]"
           : "translate-y-0",
       ].join(" ")}
     >
       <div
         className={[
-          "pointer-events-auto relative grid w-full max-w-sm grid-cols-4 items-center gap-1",
-          "rounded-[26px] p-1.5",
+          "pointer-events-auto relative grid w-full max-w-xs grid-cols-4 items-center gap-0.5",
+          "rounded-2xl p-1",
           "border-tint/[0.08] bg-surface/80 border backdrop-blur-2xl backdrop-saturate-150",
           "shadow-[0_12px_32px_-12px_rgb(0_0_0/0.22),0_2px_8px_-2px_rgb(0_0_0/0.06),inset_0_1px_0_rgb(255_255_255/0.45)]",
         ].join(" ")}
@@ -99,7 +99,7 @@ export function MobileBottomNav({ variant = "app" }: MobileBottomNavProps) {
               href={item.href}
               animated={false}
               aria-current={isActive ? "page" : undefined}
-              className={`relative flex min-h-[54px] flex-col items-center justify-center rounded-[20px] px-2 py-1.5 transition-colors duration-200 ${FOCUS_RING} ${
+              className={`relative flex min-h-11 flex-col items-center justify-center rounded-xl px-1.5 py-1 transition-colors duration-200 ${FOCUS_RING} ${
                 isActive
                   ? "text-tab-active-fg"
                   : "text-muted hover:text-foreground"
@@ -113,22 +113,22 @@ export function MobileBottomNav({ variant = "app" }: MobileBottomNavProps) {
                       ? { duration: 0 }
                       : { type: "spring", stiffness: 380, damping: 32 }
                   }
-                  className="bg-tab-active ring-tab-active-ring absolute inset-0 rounded-[20px] shadow-sm ring-1"
+                  className="bg-tab-active ring-tab-active-ring absolute inset-0 rounded-xl shadow-sm ring-1"
                 />
               )}
 
               <motion.div
                 whileTap={reduceMotion ? undefined : { scale: 0.94 }}
-                className="relative z-10 flex flex-col items-center justify-center gap-1"
+                className="relative z-10 flex flex-col items-center justify-center gap-0.5"
               >
                 <Icon
                   aria-hidden="true"
-                  className={`h-[22px] w-[22px] transition-colors duration-200 ${
+                  className={`h-[18px] w-[18px] transition-colors duration-200 ${
                     isActive ? "text-brand-muted stroke-[2.1]" : "stroke-[1.75]"
                   }`}
                 />
                 <span
-                  className={`truncate text-[11px] leading-none tracking-tight transition-colors duration-200 ${
+                  className={`truncate text-[10px] leading-none tracking-tight transition-colors duration-200 ${
                     isActive ? "font-semibold" : "font-medium"
                   }`}
                 >

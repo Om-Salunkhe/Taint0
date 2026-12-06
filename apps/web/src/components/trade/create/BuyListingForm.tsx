@@ -9,7 +9,8 @@ import { toast } from "@taintzero/ui";
 import type { BuyerListing, TradeConfig } from "@taintzero/types";
 import { useCreateListing, useListings } from "@/lib/queries/listings";
 import { buildListingSchema, type ListingFormValues } from "@/lib/schemas/trade";
-import { StatusTag } from "@/components/shared/StatusTag";
+import { ToneTag } from "@/components/shared/StatusTag";
+import { isServiceDown } from "@/lib/queries/http";
 import { InlineError, RefreshError } from "@/components/shared/QueryErrors";
 import {
   EASE,
@@ -26,7 +27,16 @@ import type { TicketRow } from "./OrderTicket";
 import type { OrderSpec } from "./orderSpec";
 
 /** The buy side of the order page: list yourself as a buyer after a bank check. */
-export function useBuyListing({ config, highlight }: { config: TradeConfig; highlight: JumpTarget | null }): OrderSpec {
+export function useBuyListing({
+  config,
+  highlight,
+  offline,
+}: {
+  config: TradeConfig;
+  highlight: JumpTarget | null;
+  /** The agents are down: the listings can't load, and the page says so once, at the top. */
+  offline: boolean;
+}): OrderSpec {
   const schema = useMemo(() => buildListingSchema(config), [config]);
   const createListing = useCreateListing();
   const {
@@ -52,7 +62,7 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
         pricePaisePerUsdc: Math.round(v.priceInr * 100),
       });
       window.open(created.verificationUrl, "_blank", "noopener,noreferrer");
-      toast.success("Listing started: finish the bank check in the new tab");
+      toast.success("Almost there. Finish verifying your bank in the new tab.");
       reset();
     } catch (err) {
       toast.error((err as Error).message);
@@ -69,14 +79,14 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
       value: priceInr ? (
         <span className="font-mono text-xs tabular-nums">₹{priceInr.toFixed(2)} / USDC</span>
       ) : (
-        <span className="text-foreground-secondary text-xs">Set your price</span>
+        <span className="text-foreground-secondary text-xs">Add your price</span>
       ),
     },
     {
       key: "bank",
       icon: <Landmark className="h-4 w-4" />,
       label: "Bank check",
-      value: <span className="text-foreground-secondary text-xs">Reclaim · your netbanking</span>,
+      value: <span className="text-foreground-secondary text-xs">In your own netbanking</span>,
     },
   ];
 
@@ -85,12 +95,12 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
       key: "pay",
       icon: <QrCode className="h-4 w-4" />,
       label: "Pay INR to",
-      value: <span className="text-foreground-secondary text-xs">Seller&apos;s UPI QR, after match</span>,
+      value: <span className="text-foreground-secondary text-xs">Seller&apos;s UPI QR, once matched</span>,
     },
     {
       key: "lock",
       icon: <PiggyBank className="h-4 w-4" />,
-      label: "Kept back while cover runs",
+      label: "Held while cover runs",
       value: (
         <span className="font-mono text-xs tabular-nums">
           {bpsPct(lockMin)}–{bpsPct(lockMax)}
@@ -108,7 +118,7 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
   const fields = (
     <div className="space-y-5 sm:space-y-6">
         <Highlight id="amount" active={highlight === "amount"}>
-          <Field label="You spend" hint="The most you want to spend, in rupees">
+          <Field label="You spend" hint="The most you'll pay">
             <div className={`${inputBase} focus-within:border-brand flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3.5`}>
               <span className="text-muted text-xl font-semibold sm:text-2xl">₹</span>
               <input
@@ -135,7 +145,7 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
         </Highlight>
 
         <Highlight id="price" active={highlight === "price"}>
-          <Field label="Your price" hint="Rupees you pay per USDC">
+          <Field label="Your price" hint="₹ you pay per USDC">
             <div className={`${inputBase} focus-within:border-brand flex items-center gap-2 px-3 py-2.5 sm:px-4`}>
               <span className="text-muted font-semibold">₹</span>
               <input
@@ -164,16 +174,16 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
         value: `≈ ${formatUsdc(Math.round(usdc * 100) / 100)} ${config.token.symbol}`,
         sub: priceInr ? `@ ₹${priceInr.toFixed(2)}` : undefined,
       },
-      { label: "Possible hold back", value: `${bpsPct(lockMin)}–${bpsPct(lockMax)}`, sub: "until the cover ends" },
+      { label: "Held until cover ends", value: `${bpsPct(lockMin)}–${bpsPct(lockMax)}` },
     ],
     submit: {
       onSubmit,
       isValid,
       isPending: createListing.isPending,
       idleLabel: "List me as a buyer",
-      incompleteLabel: "Complete the listing details",
+      incompleteLabel: "Fill in the listing to continue",
       pendingLabel: "Starting your bank check…",
-      note: "You prove your bank account once with Reclaim, in your own netbanking. The matching agent then lists you by risk group so sellers can find you. Your balance, account number and name are never shown.",
+      note: "Sellers see your risk group only. Never your balance, account number or name.",
       error: createListing.error?.message ?? null,
     },
     ticket: {
@@ -186,18 +196,20 @@ export function useBuyListing({ config, highlight }: { config: TradeConfig; high
       rows,
       protectedRows,
     },
-    aside: <ListingsPanel />,
+    aside: <ListingsPanel offline={offline} />,
   };
 }
 
-const LISTING_TAG: Record<BuyerListing["status"], string> = {
-  proving: "Pending Approval",
-  listed: "Verified",
-  rejected: "Rejected",
+const LISTING_TAG: Record<BuyerListing["status"], { label: string; tone: "warning" | "success" | "danger" }> = {
+  proving: { label: "Verifying bank", tone: "warning" },
+  listed: { label: "Listed", tone: "success" },
+  rejected: { label: "Not verified", tone: "danger" },
 };
 
-export function ListingsPanel() {
+/** Buyers' listings. `offline`: the agents are down and the page already says so, so this only notes it quietly. */
+export function ListingsPanel({ offline = false }: { offline?: boolean }) {
   const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useListings();
+  const down = !data && (offline || (isError && isServiceDown(error)));
   return (
     <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-5">
       <h2 className="text-foreground text-sm font-semibold">Buyer listings</h2>
@@ -208,7 +220,9 @@ export function ListingsPanel() {
         onRetry={() => void refetch()}
         busy={isFetching}
       />
-      {isLoading ? (
+      {down ? (
+        <p className="text-muted text-xs">Listings will show here once the agents are back online.</p>
+      ) : isLoading ? (
         <ul className="space-y-3 py-1">
           {[0, 1, 2].map((i) => (
             <li key={i} className="space-y-2">
@@ -223,7 +237,7 @@ export function ListingsPanel() {
       ) : isError && !data ? (
         <InlineError message={error.message} onRetry={() => void refetch()} busy={isFetching} />
       ) : !data?.listings.length ? (
-        <p className="text-muted text-xs">No buyer has listed yet.</p>
+        <p className="text-muted text-xs">No buyers listed yet.</p>
       ) : (
         <ul className="divide-line-subtle divide-y">
           <AnimatePresence initial={false}>
@@ -239,7 +253,7 @@ export function ListingsPanel() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-foreground font-mono">{l.listingId}</span>
-                  <StatusTag status={LISTING_TAG[l.status]} />
+                  <ToneTag tone={LISTING_TAG[l.status].tone}>{LISTING_TAG[l.status].label}</ToneTag>
                 </div>
                 <div className="text-muted flex flex-wrap items-center justify-between gap-2">
                   <span className="tabular-nums">
@@ -253,7 +267,7 @@ export function ListingsPanel() {
                       rel="noopener noreferrer"
                       className="text-brand-muted hover:text-brand inline-flex items-center gap-1"
                     >
-                      Bank check <ExternalLink className="h-3 w-3" />
+                      Continue <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
                 </div>

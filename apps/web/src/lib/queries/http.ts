@@ -45,11 +45,29 @@ interface ProblemBody {
 async function toHttpError(res: Response, fallback: string): Promise<HttpError> {
   const body = (await res.json().catch(() => undefined)) as ProblemBody | undefined;
   const requestId = body?.requestId ?? res.headers.get("X-Request-Id") ?? undefined;
-  const retryAfter = res.headers.get("Retry-After");
   let message = body?.detail ?? body?.title;
-  if (!message) message = res.status >= 500 ? `${fallback} (the app server answered ${res.status}).` : fallback;
-  if (retryAfter && (res.status === 429 || res.status === 503)) message += ` Try again in ${retryAfter} s.`;
+  if (!message) {
+    // No Problem Details: a host or proxy answered (a cold start, a deploy). Say what that means, not the status code.
+    message =
+      res.status >= 502 && res.status <= 504
+        ? `${fallback}. The server is starting up or briefly down. Try again in a minute.`
+        : res.status >= 500
+          ? `${fallback}. The server ran into a problem. Try again in a moment.`
+          : res.status === 404
+            ? `${fallback}. It doesn't exist or was removed.`
+            : `${fallback}.`;
+  }
+  // An unexpected server error: give a short reference to quote, so it can be found in the logs.
+  if (body?.code === "INTERNAL" && requestId) message += ` Reference: ${requestId.slice(0, 8)}.`;
   return new HttpError(res.status, message, body?.code, requestId, body?.errors);
+}
+
+const SERVICE_DOWN = new Set(["AGENTS_UNAVAILABLE", "AGENTS_TIMEOUT", "UPSTREAM_ERROR", "UPSTREAM_MISCONFIGURED"]);
+
+/** True when the failure is a service being down or unreachable, not something about this request. */
+export function isServiceDown(err: unknown): boolean {
+  if (!(err instanceof HttpError)) return false;
+  return err.status === 0 || (err.code !== undefined && SERVICE_DOWN.has(err.code)) || (err.status >= 502 && err.status <= 504);
 }
 
 // The last ETag each URL answered with: the version of what's on screen, for If-Match on writes.
@@ -63,7 +81,7 @@ async function send(url: string, init: RequestInit | undefined, fallback: string
   try {
     res = await fetch(url, init);
   } catch {
-    throw new HttpError(0, `${fallback}: the app server can't be reached. Check your connection and that it is running.`);
+    throw new HttpError(0, `${fallback}. You may be offline: check your connection and try again.`);
   }
   if (!res.ok) throw await toHttpError(res, fallback);
   const etag = res.headers.get("ETag");
@@ -75,7 +93,7 @@ async function readJson<T>(res: Response, fallback: string): Promise<T> {
   try {
     return (await res.json()) as T;
   } catch {
-    throw new HttpError(res.status, `${fallback}: the app server sent an answer that isn't JSON.`);
+    throw new HttpError(res.status, `${fallback}. The server sent an unexpected reply. Try again in a moment.`);
   }
 }
 

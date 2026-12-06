@@ -51,7 +51,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 
 | API route | Composes |
 | --- | --- |
-| `GET /api/trade-config` | agents `GET /config` (cached 60 s) + PolicyManager `min/maxCoverDuration`, `claimGrace` (cached 5 min) + each pool's `limits()` + deployment addresses |
+| `GET /api/trade-config` | agents `GET /config` (cached 60 s) + PolicyManager `min/maxCoverDuration`, `claimGrace` (cached 5 min) + each pool's `limits()` + deployment addresses. **Works with the agents down**: falls back to the bundled `agents.json` (`src/server/offlineConfig.ts`) with `agentsOnline: false`, so `/new` previews but can't submit |
 | `GET /api/accounts` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed`. `Cache-Control: no-store` |
 | `GET /api/pools` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
 | `GET /api/trades` | agents `GET /trades`; `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset` |
@@ -108,9 +108,10 @@ position card show the look, the motion and the data states every page should ha
 - **Cards** are `rounded-2xl border border-tint/[0.08] bg-surface p-4 sm:p-6`; hero cards like the ticket use
   `rounded-3xl`. Numbers use `tabular-nums` (and `font-mono` for amounts and IDs), so they don't jiggle as they change.
 - **Reuse before you build.** `@taintzero/ui` has `Skeleton`, `ErrorState`, `EmptyState`, `SelectModal`, `toast`;
-  `components/shared` has `QueryErrors` (`RefreshError`, `InlineError`), `StatusTag`, `HelpDrawer`, `CopyField`;
+  `components/shared` has `QueryErrors` (`RefreshError`, `InlineError`, `OfflineBanner`), `StatusTag`, `HelpDrawer`, `CopyField`;
   `trade/create/formParts.tsx` has `Field`, `Segmented`, `Highlight`, `AutoHeight`, `Notice`, `PositionCard`.
-- **Mobile first.** Every layout works at 360 px. Two columns become tabs (see `OrderLayout`), not a squeezed grid.
+- **Mobile first.** Every layout works at 360 px. Two columns become one column in reading order (see `OrderLayout`:
+  form, ticket, summary with the submit button, then notes), not tabs and not a squeezed grid.
 
 ### Motion (framer-motion)
 
@@ -144,8 +145,10 @@ Motion explains a change; it never decorates for its own sake.
   works"). Never put a paragraph in a card.
 - Buttons say what happens: "Open protected trade", "List me as a buyer". Not "Submit" or "Continue".
 - Statuses are tags (`StatusTag`, `ToneTag`), not sentences. Numbers carry units: `12.50 USDC`, `₹1,187`, `7 days`.
-- Error text says what failed and what to do, in one sentence: "Couldn't load your account: The agents service is not
-  available right now." Never show a stack trace, an HTTP code alone, or "Something went wrong".
+- Error text says what failed and what to do, in one sentence: "Couldn't load your balances. The agents service is
+  starting up or briefly down. Try again in a minute." Never show a stack trace, an error code, an HTTP status, or
+  "Something went wrong". Server-side, `messageFor()` in `src/server/agents.ts` turns every agents error into such a
+  sentence; the client (`lib/queries/http.ts`) does the same for answers without Problem Details.
 
 ### Data states
 
@@ -157,6 +160,7 @@ Every view that loads data handles all of these. Review a PR against this list:
 | Loaded, empty | `EmptyState` or one muted line saying what will appear here |
 | Failed, nothing to show | `ErrorState` (whole page) or `InlineError` (one panel) with the server's message and a Retry button |
 | Failed refresh, old data on screen | Keep the data. Add `RefreshError` above it with the time it was loaded and Retry. **Never replace a working page with an error because a poll failed**: `if (!data) error; else render + banner` |
+| A service is down (`isServiceDown(err)`) | Keep the page: its heading, its form, the last data. One `OfflineBanner` at the top says so; only what needs that service is disabled (submit buttons, trade steps via `<fieldset disabled>`, approvals). Panels that depend on it say so in one muted line, not a red box each |
 | A value the server couldn't read | `ReadValue` with `value: null` shows "unreadable" and its `error`. Never fall back to 0 |
 | Submitting | The button shows a spinner and a "…ing" label and is disabled. The rest of the form stays as it was |
 | Submit failed | A toast for the heads-up **and** an `InlineError` under the button that stays until the next try |
@@ -220,6 +224,7 @@ The backend wins each of these.
 | Write-off confirmation | The UI approves a write-off (agents propose it on PolicyManager); the contract owner confirms it outside the app |
 | No sign-in, no ownership checks | Nobody logs in: the agents act for one buyer and one seller. `/api` limits writes to same-origin and rate-limits them, but anyone who can open the app can act. Per-user auth needs accounts in the agents first |
 | In-memory API state | Idempotency keys, rate limits and the read cache live in one server process: they reset on restart and aren't shared across instances. A shared store (e.g. Redis) is needed before running more than one |
+| Offline order-form settings | With the agents down, `/api/trade-config` serves the `agents.json` the app was built with. `tradeLimits` there mirror the request bounds hard-coded in `apps/agents/src/api.ts`; they only shape the preview, since nothing can be submitted offline. Move them into `agents.json` to give them one owner |
 | Agents and evidence APIs | Only this app's `/api` follows the conventions above. The agents API (`apps/agents`) and evidence API (`apps/evidence`) keep their own error shape and verb-style paths (`/trades/:id/seller-approve`) |
 
 ## Rules for changing this app
@@ -246,7 +251,8 @@ cd apps/web && node_modules/.bin/tsc --noEmit   # TS 5; not the root tsc (TS 7)
 bun run build:web                               # must pass before a push
 ```
 
-Without the agents running, `/pool` still shows live pool balances and caps; trade pages show "not available".
+Without the agents running, `/pool` still shows live pool balances and caps; `/new` still renders the form and preview
+with submitting disabled; the other pages keep their layout with an "Agents are offline" banner.
 
 To exercise the full trade flow offline, run the agents' real `apiServer`, `Buyer`, `Seller`, `Recovery` and `Matcher`
 on an in-memory store with the test helpers in `apps/agents/test/helpers.ts` (`evidenceStub`-style proofs signed by

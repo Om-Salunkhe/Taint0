@@ -24,8 +24,8 @@ const pct = (bps: number) => `${(bps / 100).toFixed(2).replace(/\.?0+$/, "")}%`;
 function summary(i: InsurerView): string {
   const s = i.settings;
   const fraud =
-    s.fraudCheck === "sell" ? "sells its fraud check" : s.fraudCheck === "buy" ? "buys a fraud check over x402" : "no outside data";
-  return `Groups ${s.groups.join(", ")} · margin ${pct(s.marginBps)} · model ±${s.bandPct}% · stops at ${s.stopLinePct}% pool use · ${fraud}`;
+    s.fraudCheck === "sell" ? "sells fraud checks" : s.fraudCheck === "buy" ? "buys fraud checks" : "no outside data";
+  return `Covers group ${s.groups.join(", ")} · ${pct(s.marginBps)} margin · AI may adjust price ±${s.bandPct}% · stops quoting at ${s.stopLinePct}% pool use · ${fraud}`;
 }
 
 export function PoolsSection({ insurers, selectedFilter, onSelect }: PoolsSectionProps) {
@@ -95,7 +95,7 @@ export function PoolsSection({ insurers, selectedFilter, onSelect }: PoolsSectio
                   <span className="text-muted font-mono text-xs">· {ins.ens}</span>
                 </div>
 
-                <Tag variant={ins.paused ? "danger" : STYLE_TAG[ins.style]} size="sm" dot={isSelected}>
+                <Tag variant={ins.paused ? "danger" : STYLE_TAG[ins.style]} size="sm" dot={isSelected} className="capitalize">
                   {ins.paused ? "Paused" : ins.style}
                 </Tag>
               </div>
@@ -104,13 +104,13 @@ export function PoolsSection({ insurers, selectedFilter, onSelect }: PoolsSectio
                 <div>
                   <dt className="text-muted text-[10px] uppercase">Pool</dt>
                   <dd className="text-foreground tabular-nums">
-                    {ins.pool ? `${usdc(ins.pool.balanceUsdc)} USDC` : "—"}
+                    {ins.pool ? `${usdc(ins.pool.balanceUsdc)} USDC` : <span className="text-muted">Unavailable</span>}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-muted text-[10px] uppercase">Promised</dt>
                   <dd className="text-foreground tabular-nums">
-                    {ins.pool ? `${ins.pool.utilizationPct}% / ${ins.settings.stopLinePct}%` : "—"}
+                    {ins.pool ? `${ins.pool.utilizationPct}% / ${ins.settings.stopLinePct}%` : <span className="text-muted">Unavailable</span>}
                   </dd>
                 </div>
                 <div>
@@ -123,9 +123,9 @@ export function PoolsSection({ insurers, selectedFilter, onSelect }: PoolsSectio
 
               <p className="text-muted mt-2 text-xs leading-relaxed font-light">
                 {ins.paused
-                  ? `Paused until ${new Date(ins.paused.until).toLocaleTimeString()}: ${ins.paused.reason}`
+                  ? `Paused until ${new Date(ins.paused.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. ${ins.paused.reason}`
                   : ins.poolError
-                    ? `Pool not readable: ${ins.poolError}`
+                    ? "Pool balance couldn't be read right now."
                     : description}
               </p>
 

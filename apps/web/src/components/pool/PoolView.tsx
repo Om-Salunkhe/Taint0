@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ExternalLink, Lock } from "lucide-react";
 import { ErrorState, Skeleton } from "@taintzero/ui";
 import type { PoolInsurerRow, PoolOverviewResponse } from "@taintzero/types";
-import { RefreshError } from "@/components/shared/QueryErrors";
+import { OfflineBanner, RefreshError } from "@/components/shared/QueryErrors";
 import { usePoolOverview } from "@/lib/queries/pool";
 import { usdc } from "./format";
 
@@ -22,18 +22,15 @@ export function PoolView() {
     >
       <header className="space-y-1.5">
         <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">Insurer pools</h1>
-        <p className="text-muted max-w-2xl text-sm">
-          Each insurer has its own pool contract on Hedera. A policy reserves cover in the pools that took a share of it;
-          fees flow in, and proven holds are paid out. Balances and caps are read live from the contracts.
-        </p>
+        <p className="text-muted max-w-2xl text-sm">Live balances and limits from each insurer&apos;s pool contract.</p>
       </header>
 
       {isLoading ? (
         <PoolSkeleton />
       ) : !data ? (
         <ErrorState
-          title="Pools not available"
-          message={error?.message ?? "The pools could not be loaded."}
+          title="Couldn't load the pools"
+          message={error?.message ?? "Try again in a moment."}
           onRetry={() => void refetch()}
         />
       ) : (
@@ -45,14 +42,18 @@ export function PoolView() {
             onRetry={() => void refetch()}
             busy={isFetching}
           />
+          {data.totals.feesEarnedUsdc === null && (
+            <OfflineBanner
+              title="Agents are offline"
+              message="Pool balances are live from the chain. Fees and claims will show again once the agents are back."
+            />
+          )}
           <PoolStats pool={data} />
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
             <section className="border-tint/[0.08] bg-surface space-y-4 rounded-2xl border p-4 sm:p-6 lg:col-span-8">
               <div>
                 <h2 className="text-foreground text-sm font-semibold sm:text-base">Per insurer</h2>
-                <p className="text-muted mt-1 text-xs">
-                  The pool contract refuses new cover past its stop line, so a pool is never fully promised.
-                </p>
+                <p className="text-muted mt-1 text-xs">The red mark is where a pool stops taking new cover.</p>
               </div>
               <ul className="space-y-5">
                 {data.insurers.map((row) => (
@@ -67,7 +68,7 @@ export function PoolView() {
               <p className="text-muted text-xs leading-relaxed">
                 {data.depositsOpen
                   ? "Deposits are open."
-                  : "Not available yet. Each pool contract only lets its owner deposit or withdraw today; outside deposits (staking) are a later build step. No return is promised."}
+                  : "Coming soon. For now, only each pool's owner can add or withdraw funds."}
               </p>
             </aside>
           </div>
@@ -79,27 +80,31 @@ export function PoolView() {
 
 function PoolStats({ pool }: { pool: PoolOverviewResponse }) {
   const t = pool.totals;
-  const agentsDown = "agents not reachable";
+  const agentsDown = "Needs the agents";
   const tiles = [
-    { label: "In the pools", value: `${usdc(t.balanceUsdc)} USDC`, sub: `${usdc(t.promisedUsdc)} USDC promised to live cover` },
-    { label: "Promised", value: `${t.utilizationPct}%`, sub: "of the pools' balance" },
+    { label: "In the pools", value: `${usdc(t.balanceUsdc)} USDC`, sub: `${usdc(t.promisedUsdc)} USDC promised to active cover` },
+    { label: "In use", value: `${t.utilizationPct}%`, sub: "of the pools' balance" },
     {
       label: "Fees earned",
-      value: t.feesEarnedUsdc === null ? "—" : `${usdc(t.feesEarnedUsdc)} USDC`,
+      value: t.feesEarnedUsdc === null ? null : `${usdc(t.feesEarnedUsdc)} USDC`,
       sub: t.totalPolicies === null ? agentsDown : `${t.totalPolicies} policies`,
     },
     {
       label: "Claims paid",
-      value: t.claimsPaidUsdc === null ? "—" : `${usdc(t.claimsPaidUsdc)} USDC`,
-      sub: t.activePolicies === null ? agentsDown : `${t.activePolicies} cover periods running`,
+      value: t.claimsPaidUsdc === null ? null : `${usdc(t.claimsPaidUsdc)} USDC`,
+      sub: t.activePolicies === null ? agentsDown : `${t.activePolicies} active cover`,
     },
   ];
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {tiles.map((x) => (
-        <div key={x.label} className="border-tint/[0.08] bg-surface rounded-2xl border p-4">
+        <div key={x.label} className="border-tint/[0.08] bg-surface rounded-2xl border p-3.5 sm:p-4">
           <p className="text-muted text-xs">{x.label}</p>
-          <p className="text-foreground mt-1.5 text-lg font-semibold tabular-nums sm:text-xl">{x.value}</p>
+          {x.value === null ? (
+            <p className="text-muted mt-1.5 text-sm">Unavailable</p>
+          ) : (
+            <p className="text-foreground mt-1.5 text-lg font-semibold tabular-nums sm:text-xl">{x.value}</p>
+          )}
           <p className="text-subtle mt-1 text-[11px]">{x.sub}</p>
         </div>
       ))}
@@ -118,14 +123,14 @@ function InsurerRow({ row, network }: { row: PoolInsurerRow; network: string }) 
           {row.name} <span className="text-muted font-mono text-xs font-normal">{row.ens}</span>
         </span>
         <span className="text-muted tabular-nums">
-          {row.pool ? `${usdc(row.pool.balanceUsdc)} USDC · ${used}% promised` : `not readable: ${row.poolError ?? "unknown"}`}
+          {row.pool ? `${usdc(row.pool.balanceUsdc)} USDC · ${used}% in use` : "Balance unavailable"}
           {stop !== null && ` · stops at ${stop}%`}
         </span>
       </div>
       <div
         className="bg-tint/[0.06] relative h-2 overflow-hidden rounded-full"
         role="meter"
-        aria-label={`${row.name} pool promised`}
+        aria-label={`${row.name} pool in use`}
         aria-valuenow={used}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -136,12 +141,12 @@ function InsurerRow({ row, network }: { row: PoolInsurerRow; network: string }) 
       <div className="text-muted flex flex-wrap justify-between gap-2 text-[11px] tabular-nums">
         <span>
           {row.limits
-            ? `Caps: ${usdc(row.limits.maxPerTradeUsdc)} USDC per policy share · ${usdc(row.limits.maxTotalUsdc)} USDC in total`
-            : "Caps: not readable"}
+            ? `Up to ${usdc(row.limits.maxPerTradeUsdc)} USDC per trade · ${usdc(row.limits.maxTotalUsdc)} USDC total`
+            : "Limits unavailable"}
         </span>
         <span>
           {row.feesEarnedUsdc === null || row.claimsPaidUsdc === null
-            ? "Fees and claims: agents not reachable"
+            ? "Fees and claims unavailable"
             : `Fees ${usdc(row.feesEarnedUsdc)} · claims ${usdc(row.claimsPaidUsdc)} USDC`}
         </span>
         {row.pool?.source === "contract" && (

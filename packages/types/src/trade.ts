@@ -67,6 +67,13 @@ export interface TradeConfig {
     pools: Record<InsurerKey, string>;
   };
   tradeLimits: { maxAmountInr: number; maxAmountUsdc: number; maxCoverHours: number };
+  /**
+   * False when the agents couldn't be reached: the settings then come from the agents.json this app was built with, so
+   * the form can still be filled in and previewed, but nothing can be submitted until the agents are back.
+   */
+  agentsOnline: boolean;
+  /** Why the agents couldn't be reached, when `agentsOnline` is false. */
+  agentsError?: string;
 }
 
 // ---------------------------------------------------------------- trades
