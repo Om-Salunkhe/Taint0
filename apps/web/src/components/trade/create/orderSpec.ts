@@ -20,6 +20,11 @@ export interface OrderSpec {
     note: React.ReactNode;
     /** Why the last submit failed; cleared when the next one starts. */
     error: string | null;
+    /**
+     * A step before the form can be sent, shown in place of the submit label: connect a wallet (`onClick` opens the
+     * wallet window), or a wallet problem the user fixes outside the form (no `onClick`: the button stays disabled).
+     */
+    gate?: { label: string; onClick?: () => void };
   };
   ticket: Pick<OrderTicketProps, "side" | "badge" | "eyebrow" | "primary" | "secondary" | "rate" | "rows" | "protectedRows">;
   /** Cards under the ticket (notices, matching buyers, listings). */

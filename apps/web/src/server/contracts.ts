@@ -11,7 +11,7 @@ import poolAbiJson from "@taintzero/contracts/deployments/abi/InsurancePool.json
 import policyManagerAbiJson from "@taintzero/contracts/deployments/abi/PolicyManager.json";
 import buyerLockAbiJson from "@taintzero/contracts/deployments/abi/BuyerLock.json";
 import escrowAbiJson from "@taintzero/contracts/deployments/abi/Escrow.json";
-import type { InsurerKey, ReadValue } from "@taintzero/types";
+import type { InsurerKey, ReadValue, WalletTokenStatus } from "@taintzero/types";
 import { env } from "@/env";
 
 const POOL_ABI = poolAbiJson as Abi;
@@ -109,7 +109,29 @@ async function readUsdcBalance(accountId: string): Promise<number> {
   return t ? usdc(BigInt(t.balance)) : 0;
 }
 
+/**
+ * Whether a wallet can receive the USDC on Hedera: the EVM address must be a Hedera account, associated with the token
+ * or with free automatic associations. Escrow's release to a wallet that can't receive it fails.
+ */
+async function readWalletToken(address: string): Promise<Omit<WalletTokenStatus, "address">> {
+  const tokenId = DEPLOYMENT.usdc.tokenId;
+  const get = (path: string) =>
+    fetch(`${env.HEDERA_MIRROR_URL}/api/v1${path}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  const acct = await get(`/accounts/${address}`);
+  if (acct.status === 404) return { exists: false, associated: false, autoAssociations: 0, canReceive: false };
+  if (!acct.ok) throw new Error(`mirror node ${acct.status}`);
+  const a = (await acct.json()) as { account: string; max_automatic_token_associations?: number };
+  const toks = await get(`/accounts/${a.account}/tokens?token.id=${tokenId}`);
+  if (!toks.ok) throw new Error(`mirror node ${toks.status}`);
+  const associated = ((await toks.json()) as { tokens: { token_id: string }[] }).tokens.some((t) => t.token_id === tokenId);
+  const autoAssociations = a.max_automatic_token_associations ?? 0;
+  return { exists: true, accountId: a.account, associated, autoAssociations, canReceive: associated || autoAssociations !== 0 };
+}
+
 // Shared reads: concurrent requests share one call, and each result is reused briefly (see server/memo.ts).
+
+/** Whether a wallet can receive the trade token (mirror node). */
+export const walletToken = (address: string) => memo(`wallet:${address.toLowerCase()}`, TTL.live, () => readWalletToken(address));
 
 /** InsurancePool.getPoolMetrics() and limits() for one insurer. */
 export const poolOnChain = (key: InsurerKey) => memo(`pool:${key}`, TTL.live, () => readPool(key));

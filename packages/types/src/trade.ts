@@ -253,6 +253,8 @@ export type TradeAction =
   | "write_off";
 
 export interface TradeDetail {
+  /** The buyer's own wallet when the trade uses it (not the agents' buyer account): it signs the buyer's own steps. */
+  buyerWallet?: string;
   id: string;
   status: string;
   tone: StatusTone;
@@ -345,7 +347,8 @@ export interface BuyerListing {
   listingId: string;
   amountInr: number;
   pricePaisePerUsdc: number;
-  status: "proving" | "listed" | "rejected";
+  /** `matched`: a seller picked this buyer and the trade started (agents `matching.ts`). */
+  status: "proving" | "listed" | "rejected" | "matched";
   proof: { id: string; url: string };
   group?: RiskGroup;
   ageVerified?: boolean;
@@ -357,6 +360,22 @@ export interface BuyerListing {
 export interface CreateListingInput {
   amountInr: number;
   pricePaisePerUsdc: number;
+  /** The buyer's own connected wallet: the bank proof is bound to it and the USDC is released to it. */
+  buyerWallet?: string;
+}
+
+/** Whether a wallet can receive the trade token on Hedera, from the mirror node (`GET /api/wallets/{address}`). */
+export interface WalletTokenStatus {
+  address: string;
+  /** The wallet exists as a Hedera account (an EVM address becomes one when it first receives HBAR). */
+  exists: boolean;
+  accountId?: string;
+  /** Associated with the trade token. */
+  associated: boolean;
+  /** Free automatic token associations (-1: unlimited), so the token can arrive without associating first. */
+  autoAssociations: number;
+  /** `exists` and (`associated` or automatic associations available). */
+  canReceive: boolean;
 }
 
 export interface CreateListingResponse {

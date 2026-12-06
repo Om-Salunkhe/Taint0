@@ -56,6 +56,8 @@ export interface RawBuyerTrade {
   passProof: ProofLink & { failed?: string[] };
   paymentProof?: ProofLink;
   sentAt?: number;
+  /** The buyer's own wallet, when the trade uses it instead of the agents' buyer account. */
+  externalWallet?: string;
   lockReleased?: boolean;
   notes: string[];
 }
@@ -330,6 +332,7 @@ export function toTradeDetail(raw: RawTradeDetail, chain: ReadValue<ChainTrade>)
     bankProof: buyer?.passProof && { id: buyer.passProof.id, url: buyer.passProof.url, status: buyer.passProof.status },
     buyerPaymentProof: buyer?.paymentProof,
     buyerSentAt: buyer?.sentAt ? new Date(buyer.sentAt * 1000).toISOString() : undefined,
+    buyerWallet: buyer?.externalWallet,
     sellerPaymentProof: seller?.paymentProof,
     holdProof: seller?.holdProof,
     utrLast4: seller?.utr?.slice(-4),

@@ -61,6 +61,8 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `POST /api/trades/{id}/actions` | `{ action, ... }` → the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; `If-Match` → 412 `TRADE_CHANGED` |
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
 | `GET /api/matches` | agents `/matches` (already ranked) |
+| `POST /api/matches/{id}/trade` | agents `POST /matches/:id/trade`: the seller picks a listed buyer, with the seller's UPI ID (`sellerUpiId`, required). The trade uses the buyer's own wallet from the listing |
+| `GET /api/wallets/{address}` | mirror node: whether a wallet is a Hedera account that can receive the trade token (associated, or free automatic associations). The buy form checks it before listing, since Escrow releases the USDC to that wallet. `no-store` |
 | `GET /api/agents` | agents `GET /agents` |
 | `PUT /api/approvals/{id}/decision` | agents `POST /approvals/:id`; the same decision twice is a 200, the other one a 409 |
 
@@ -217,7 +219,7 @@ The backend wins each of these.
 | Gap | Where it stands |
 | --- | --- |
 | Pool deposits / staking | `InsurancePool.deposit/withdraw` are `onlyOwner`; staking is PLAN build step 4. `/pool` is read-only and says "not available yet". No APY is shown |
-| Matched buyers | `GET /matches` is informational: `POST /trades` takes no `listingId`, so a match can't be turned into a trade from the UI yet |
+| Wallets | The buyer connects their own wallet (AppKit): it is sent as `buyerWallet`, so the bank proof is bound to it and the USDC is released to it, and the buyer signs `markPaymentStarted` from it. Withdrawing the buyer's lock after the cover (`BuyerLock.releaseLocked` / `withdrawBuyer`) has no button yet. The seller must connect the seller agent's address; the agents still sign the seller's transactions |
 | One buyer, one seller | The agents hold one buyer and one seller key; there is no per-user account. The role toggle only changes the view |
 | Pool per-trade cap vs agents' limit | Pools' `maxPerTrade` is 100 USDC on-chain while `perTradeLimitInr` in `agents.json` is ₹2–3 L; bigger trades are refused by the contract. The form shows both |
 | Buyer-lock forfeit | BuyerLock is deployed (v3) and the quotes carry `lockBps`, but the recovery agent never calls `openReview`/`proposeForfeit`, so the forfeit path can't run yet |

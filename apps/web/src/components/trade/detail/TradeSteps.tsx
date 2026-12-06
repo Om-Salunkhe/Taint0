@@ -20,6 +20,7 @@ import { QR_LOGO_SRC, QrCode } from "@/components/shared/QrCode";
 import { ToneTag } from "@/components/shared/StatusTag";
 import { bpsPct, formatInr, formatUsdc, inputBase } from "@/components/trade/create/formParts";
 import { SellerLetter } from "./SellerLetter";
+import { BuyerMarkPaymentStarted } from "./BuyerWalletStep";
 import type { RunAction } from "./TradeRoomView";
 
 export interface StepProps {
@@ -410,6 +411,10 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
             Prove my payment
           </ActionButton>
         </details>
+      )}
+
+      {role === "buyer" && trade.buyerWallet && trade.buyerSentAt && !paid && !closed && (
+        <BuyerMarkPaymentStarted tradeId={trade.id} buyerWallet={trade.buyerWallet} />
       )}
 
       {role === "seller" && actions.includes("seller_payment") && (
