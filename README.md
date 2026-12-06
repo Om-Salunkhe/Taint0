@@ -223,7 +223,9 @@ Taint Zero is an **early prototype**, and we want to be upfront about what it do
 - **Testnet only.** All on-chain activity targets Hedera Testnet.
 - **Holds are simulated.** `hold_demo` reads a hold from a labelled test bank, because a real bank hold cannot be tested without a real freeze.
 - **No policy token yet.** A policy is a record in `PolicyManager`.
-- **The web app is a mock-up.** It is not connected to the agents or the contracts.
+- **One attester key.** The evidence service checks each Reclaim proof off-chain (so raw bank values never go on-chain) and signs rounded facts with one key that the contracts trust. Each attestation's Reclaim proof is published as a hash on the Hedera evidence topic (`reclaimProofHash`, with the claim identifiers in the evidence API), so anyone can tie it to the proof behind it; verifying Reclaim's own attestor signatures on-chain is the next step.
+- **Owner-set escrow.** `PolicyManager.setEscrow` is owner-controlled on this testnet deployment; it should become set-once or time-locked before mainnet.
+- **One buyer and one seller key.** The agents act for one buyer and one seller account; there are no per-user accounts yet.
 
 ---
 
@@ -231,7 +233,7 @@ Taint Zero is an **early prototype**, and we want to be upfront about what it do
 
 | Phase         | Goal                                                                                                                                       |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Prototype** | One live trade on testnet from bank proof through hold payout and `repay()`, then connect the web app to the three insurers' agents.       |
+| **Prototype** | Done on testnet: live trades from a real SBI bank proof and a real Kotak payment check through release, a hold payout and `repay()`, run from the web app with wallets connected. |
 | **Pilot**     | Invite-only small P2P trades (₹100–500) with real bank proofs.                                                                             |
 | **Next**      | Automated RBI 20-day reply workflow and an optional seller-side auto-cover policy bot.                                                     |
 | **Later**     | Embeddable risk-pricing, escrow and recovery API/SDK for exchanges, ramps and OTC desks.                                                   |

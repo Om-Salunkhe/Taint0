@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 import type { MatchData } from './attester.js';
 import type { CheckId, CheckInput } from './checks.js';
 import { env } from './env.js';
-import type { Attestation, EvidenceProof, HoldAttestation, RiskFeaturesAttestation, RuleResult, WalletPass } from './types.js';
+import type { Attestation, EvidenceProof, HoldAttestation, ReclaimLink, RiskFeaturesAttestation, RuleResult, WalletPass } from './types.js';
 
 export interface TradeState {
   tradeId: string;
@@ -25,10 +25,11 @@ export interface TradeState {
         riskFeatures?: RiskFeaturesAttestation;
         hold?: HoldAttestation;
         walletPass?: WalletPass;
+        reclaim?: ReclaimLink;
       }
     >
   >;
-  payment?: { pass: boolean; rules: RuleResult[]; attestation: Attestation };
+  payment?: { pass: boolean; rules: RuleResult[]; attestation: Attestation; reclaim?: ReclaimLink };
 }
 
 interface Saved {

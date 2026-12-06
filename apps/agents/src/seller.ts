@@ -658,6 +658,7 @@ export class Seller {
       attestationHash: holdHash(info, hold.value),
       holdDate: hold.value.statement.holdDate,
       claimTx: tx,
+      ...(ev?.hold?.reclaim && { reclaimProofHash: ev.hold.reclaim.proofHash }),
       at: Math.floor(Date.now() / 1000),
     };
     const r = await this.publish(cfg.topics.evidence, encode(msg));
@@ -720,6 +721,7 @@ export async function postPaymentEvidence(
         tradeId,
         evidence: 'payment',
         attestationHash: attestationHash(info, payment.value),
+        ...(ev?.payment?.reclaim && { reclaimProofHash: ev.payment.reclaim.proofHash }),
         at: Math.floor(Date.now() / 1000),
       };
       const r = await publish(d.cfg.topics.evidence, encode(msg));

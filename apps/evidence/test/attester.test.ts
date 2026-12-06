@@ -1,7 +1,7 @@
 // Offline check of the rules and signatures with sample values (no Reclaim calls). Run: npm test
 import assert from 'node:assert/strict';
 import { TypedDataEncoder, getAddress, verifyTypedData } from 'ethers';
-import { attesterInfo, evaluate, matchPayment, signWalletPass, type VerifiedProof } from '../src/attester.js';
+import { attesterInfo, evaluate, matchPayment, reclaimLink, signWalletPass, type VerifiedProof } from '../src/attester.js';
 import { parseHoldRow } from '../src/parse.js';
 
 const now = new Date();
@@ -329,5 +329,20 @@ const withWallet = evaluate('pass_sbi', { tradeId, amountInr: 5000, buyerWallet,
 assert.equal(withWallet.walletPass?.statement.buyerWallet, getAddress(buyerWallet));
 assert.equal(withWallet.walletPass?.statement.sellerWallet, getAddress(sellerWallet));
 assert.equal(p1.walletPass, undefined, 'no wallet in the request, no wallet pass');
+
+// ---- The Reclaim link: claim identifiers and their hash, beside (not inside) the signed attestation ----
+const idA = '0x' + 'aa'.repeat(32);
+const idB = '0x' + 'bb'.repeat(32);
+const linked = evaluate('pass_sbi', { tradeId, amountInr: 5000, buyerName: 'Asha Rao' }, [
+  { timestampS: ts, context: ctx, identifier: idB, extractedParameters: { account_number: 'XXXXXXX6789', account_holder_name: 'MRS. RAO ASHA', account_opening_date: '12 Mar 2019', ...sbiRows } },
+  { timestampS: ts, context: ctx, identifier: idA.toUpperCase().replace('0X', '0x'), extractedParameters: {} },
+], now);
+assert.deepEqual(linked.reclaim?.identifiers, [idA, idB], 'sorted, lower-case');
+assert.equal(linked.reclaim?.proofHash, reclaimLink([idB, idA, idA])?.proofHash, 'order and duplicates do not matter');
+assert.match(linked.reclaim!.proofHash, /^0x[0-9a-f]{64}$/);
+assert.deepEqual(linked.attestation.statement.tradeId, p1.attestation.statement.tradeId);
+assert.equal(Object.keys(linked.attestation.statement).some((k) => /reclaim|identifier/i.test(k)), false, 'the signed attestation is unchanged');
+assert.equal(p1.reclaim, undefined, 'no identifiers, no link');
+assert.equal(reclaimLink([undefined, '']), undefined);
 
 console.log('attester: all checks passed');

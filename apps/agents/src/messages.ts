@@ -115,6 +115,11 @@ export const EvidenceMsg = z.object({
    * paid, and insurers and the recovery agent check this transaction on-chain before they act on it.
    */
   claimTx: hash32.optional(),
+  /**
+   * keccak256 of the Reclaim claim identifiers the attestation was made from (sorted, comma-joined), so anyone can tie
+   * this record to the Reclaim proof behind it. The identifiers are served by the evidence API. Older readers ignore it.
+   */
+  reclaimProofHash: hash32.optional(),
   at: z.number().int(),
 });
 export type EvidenceMsg = z.infer<typeof EvidenceMsg>;

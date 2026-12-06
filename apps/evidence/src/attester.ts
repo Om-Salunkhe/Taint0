@@ -3,7 +3,7 @@
 // Raw values (names, descriptions, balances, account numbers) are never stored or returned.
 
 import { createHmac } from 'node:crypto';
-import { SigningKey, TypedDataEncoder, Wallet, ZeroHash, getAddress } from 'ethers';
+import { SigningKey, TypedDataEncoder, Wallet, ZeroHash, getAddress, keccak256, toUtf8Bytes } from 'ethers';
 import { CHECKS, HOLD_ROWS, PASS_ROWS, STATEMENT_DAYS, UPI_ROWS, type CheckId, type CheckInput } from './checks.js';
 import { env } from './env.js';
 import {
@@ -31,6 +31,7 @@ import type {
   RiskFeaturesStatement,
   RuleResult,
   WalletPass,
+  ReclaimLink,
 } from './types.js';
 
 export const FRESHNESS_MS = 30 * 60_000;
@@ -68,6 +69,8 @@ export interface Evaluation {
   hold?: HoldAttestation;
   /** Passed `pass_sbi` started with `buyerWallet`. */
   walletPass?: WalletPass;
+  /** The Reclaim proof(s) this result was made from (not part of the signed attestation). */
+  reclaim?: ReclaimLink;
 }
 
 /** A cryptographically verified Reclaim proof: only these values ever reach the rules. */
@@ -75,6 +78,14 @@ export interface VerifiedProof {
   extractedParameters: Record<string, string>;
   context: Record<string, unknown>;
   timestampS: number;
+  /** The Reclaim claim identifier (a public hash); links the attestation to this proof. */
+  identifier?: string;
+}
+
+/** The Reclaim proof(s) behind a result: their claim identifiers and keccak256 of them, sorted and comma-joined. */
+export function reclaimLink(identifiers: (string | undefined)[]): ReclaimLink | undefined {
+  const ids = [...new Set(identifiers.filter((x): x is string => !!x).map((x) => x.toLowerCase()))].sort();
+  return ids.length ? { identifiers: ids, proofHash: keccak256(toUtf8Bytes(ids.join(','))) } : undefined;
 }
 
 // ---- key and EIP-712 domain ----
@@ -437,6 +448,7 @@ export function evaluate(check: CheckId, input: CheckInput, proofs: VerifiedProo
     risk && buyerId !== ZeroHash ? signTyped<RiskFeaturesStatement>(RISK_TYPES, { tradeId: input.tradeId, buyerId, ...risk }) : undefined;
   const holdAttestation = pass && hold ? signTyped<HoldStatement>(HOLD_TYPES, hold) : undefined;
   const walletPass = signWalletPass(check, input.buyerWallet, input.sellerWallet, attestation);
+  const reclaim = reclaimLink(proofs.map((p) => p.identifier));
   return {
     rules,
     pass,
@@ -445,6 +457,7 @@ export function evaluate(check: CheckId, input: CheckInput, proofs: VerifiedProo
     ...(riskFeatures && { riskFeatures }),
     ...(holdAttestation && { hold: holdAttestation }),
     ...(walletPass && { walletPass }),
+    ...(reclaim && { reclaim }),
   };
 }
 

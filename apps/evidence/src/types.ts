@@ -172,6 +172,12 @@ export interface TypedDataSpec {
 }
 
 /** A proof session. Returned by `POST /v1/trades/:tradeId/proofs` and `GET /v1/proofs/:id`. */
+/** The Reclaim proof(s) an attestation was made from. */
+export interface ReclaimLink {
+  identifiers: string[];
+  proofHash: string;
+}
+
 export interface EvidenceProof {
   id: string;
   tradeId: string;
@@ -191,6 +197,11 @@ export interface EvidenceProof {
   walletPass?: WalletPass;
   /** `hold_demo` only, when it passed: the signed hold for the claim. */
   hold?: HoldAttestation;
+  /**
+   * Links this attestation to the Reclaim proof behind it: the Reclaim claim identifiers (public hashes Reclaim's own
+   * verifier checks) and keccak256 of them, sorted and comma-joined. The agents post the hash beside the attestation.
+   */
+  reclaim?: ReclaimLink;
   /** Set on any other final status. */
   error?: { code: string };
 }
@@ -200,7 +211,7 @@ export interface TradeEvidence {
   tradeId: string;
   amountInr: number;
   /** Latest finished result per check. */
-  proofs: Partial<Record<CheckId, { proofId: string; pass: boolean; attestation: Attestation }>>;
+  proofs: Partial<Record<CheckId, { proofId: string; pass: boolean; attestation: Attestation; reclaim?: ReclaimLink }>>;
   /** Proof 1 (from `pass_sbi`) once it has run. */
   pass?: {
     pass: boolean;
@@ -209,11 +220,12 @@ export interface TradeEvidence {
     attestation: Attestation;
     riskFeatures?: RiskFeaturesAttestation;
     walletPass?: WalletPass;
+    reclaim?: ReclaimLink;
   };
   /** Both-sides UPI match, once the buyer's and the seller's UPI proofs are in. */
-  payment?: { pass: boolean; rules: RuleResult[]; attestation: Attestation };
+  payment?: { pass: boolean; rules: RuleResult[]; attestation: Attestation; /** The UPI proofs it was matched from. */ reclaim?: ReclaimLink };
   /** Proof 3 (from `hold_demo`) once it has run; `hold` is set only when it passed. */
-  hold?: { pass: boolean; attestation: Attestation; hold?: HoldAttestation };
+  hold?: { pass: boolean; attestation: Attestation; hold?: HoldAttestation; reclaim?: ReclaimLink };
 }
 
 /** `GET /v1/attester`: what a contract or verifier needs to check signatures. */
