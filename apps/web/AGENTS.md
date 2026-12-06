@@ -62,7 +62,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
 | `GET /api/matches` | agents `/matches` (already ranked) |
 | `POST /api/matches/{id}/trade` | agents `POST /matches/:id/trade`: the seller picks a listed buyer, with the seller's UPI ID (`sellerUpiId`, required). The trade uses the buyer's own wallet from the listing |
-| `GET /api/wallets/{address}` | mirror node: whether a wallet is a Hedera account that can receive the trade token (associated, or free automatic associations). The buy form checks it before listing, since Escrow releases the USDC to that wallet. `no-store` |
+| `GET /api/wallets/{address}` | mirror node: whether a wallet is a Hedera account that can receive the trade token (associated, or free automatic associations). When a buyer connects a wallet, the buy form checks it before listing, since Escrow releases the USDC to that wallet. `no-store` |
 | `GET /api/agents` | agents `GET /agents` |
 | `GET /api/ens` | agents `GET /ens` (the agents' ENS identities under `taintzero.eth`, verified live; cached 30 s) |
 | `PUT /api/approvals/{id}/decision` | agents `POST /approvals/:id`; the same decision twice is a 200, the other one a 409 |
@@ -220,7 +220,7 @@ The backend wins each of these.
 | Gap | Where it stands |
 | --- | --- |
 | Pool deposits / staking | `InsurancePool.deposit/withdraw` are `onlyOwner`; staking is PLAN build step 4. `/pool` is read-only and says "not available yet". No APY is shown |
-| Wallets | The buyer connects their own wallet (AppKit): it is sent as `buyerWallet`, so the bank proof is bound to it and the USDC is released to it, and the buyer signs `markPaymentStarted` from it. Withdrawing the buyer's lock after the cover (`BuyerLock.releaseLocked` / `withdrawBuyer`) has no button yet. The seller must connect the seller agent's address; the agents still sign the seller's transactions |
+| Wallets | A wallet is optional. A buyer who connects one (AppKit) sends it as `buyerWallet`, so the bank proof is bound to it and the USDC is released to it, and signs `markPaymentStarted` from it; the buy form then checks the wallet can receive the token. Without one, the listing omits `buyerWallet` and the agents use the buyer agent's wallet (the USDC lands there). Withdrawing the buyer's lock after the cover (`BuyerLock.releaseLocked` / `withdrawBuyer`) has no button yet. The seller form doesn't ask for a wallet: the agents sign the seller's transactions. Only the dispute letter needs the seller's wallet, to sign for access |
 | One buyer, one seller | The agents hold one buyer and one seller key; there is no per-user account. The role toggle only changes the view |
 | Pool per-trade cap vs agents' limit | Pools' `maxPerTrade` is 100 USDC on-chain while `perTradeLimitInr` in `agents.json` is ₹2–3 L; bigger trades are refused by the contract. The form shows both |
 | Buyer-lock forfeit | BuyerLock is deployed (v3) and the quotes carry `lockBps`, but the recovery agent never calls `openReview`/`proposeForfeit`, so the forfeit path can't run yet |

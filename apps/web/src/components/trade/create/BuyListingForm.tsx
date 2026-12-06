@@ -42,7 +42,8 @@ export function useBuyListing({
 }): OrderSpec {
   const schema = useMemo(() => buildListingSchema(config), [config]);
   const createListing = useCreateListing();
-  // The buyer's own wallet: their bank proof is bound to it and Escrow releases the USDC to it.
+  // The buyer's own wallet, if they connect one: their bank proof is bound to it and Escrow releases the USDC to it.
+  // Without one, the agents use the buyer agent's wallet (the listing is sent without buyerWallet).
   const wallet = useTradeWallet();
   const token = useWalletToken(wallet.address);
   const {
@@ -63,11 +64,10 @@ export function useBuyListing({
 
   const onSubmit = handleSubmit(async (v) => {
     try {
-      if (!wallet.address) return wallet.openWallet();
       const created = await createListing.mutateAsync({
         amountInr: v.amountInr,
         pricePaisePerUsdc: Math.round(v.priceInr * 100),
-        buyerWallet: wallet.address,
+        ...(wallet.address ? { buyerWallet: wallet.address } : {}),
       });
       window.open(created.verificationUrl, "_blank", "noopener,noreferrer");
       toast.success("Almost there. Finish verifying your bank in the new tab.");
@@ -98,7 +98,12 @@ export function useBuyListing({
       value: wallet.address ? (
         <span className="font-mono text-xs tabular-nums">{shortAddress(wallet.address)}</span>
       ) : (
-        <span className="text-foreground-secondary text-xs">Connect your wallet</span>
+        <span className="text-foreground-secondary text-xs">
+          Your agent&apos;s wallet ·{" "}
+          <button type="button" onClick={wallet.openWallet} className="text-foreground underline underline-offset-2">
+            use your own
+          </button>
+        </span>
       ),
     },
     {
@@ -184,10 +189,11 @@ export function useBuyListing({
     </div>
   );
 
-  // Connect first; then the wallet must be able to receive the USDC (a failed check doesn't block: the release would).
+  // A wallet is optional. A connected one must be able to receive the USDC (a failed check doesn't block: the release
+  // would).
   const t = token.data;
   const gate: OrderSpec["submit"]["gate"] = !wallet.address
-    ? { label: "Connect wallet to list", onClick: wallet.openWallet }
+    ? undefined
     : token.isLoading
       ? { label: "Checking your wallet…" }
       : t && !t.exists
@@ -196,7 +202,7 @@ export function useBuyListing({
           ? { label: `Associate ${config.token.symbol} in your wallet` }
           : undefined;
   const walletNote = !wallet.address
-    ? "The USDC is sent to the wallet you connect, and your bank check is tied to it."
+    ? "No wallet needed: the USDC goes to your agent's wallet. Connect your own Hedera wallet to receive it there."
     : t && !t.exists
       ? "Send this wallet a little testnet HBAR first, so it becomes a Hedera account."
       : t && !t.canReceive
