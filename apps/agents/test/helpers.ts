@@ -21,6 +21,7 @@ export function testConfig(): Config {
     topics: { requests: '0.0.2001', quotes: '0.0.2002', decisions: '0.0.2003', evidence: '0.0.2004' },
     accounts,
     evidenceUrl: 'http://evidence.invalid',
+    sellerBank: 'sbi',
     facilitatorUrl: 'http://facilitator.invalid',
     fraudCheckUrl: 'http://fraud.invalid',
     fraudPort: 0,

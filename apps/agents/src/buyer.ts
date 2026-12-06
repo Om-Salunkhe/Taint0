@@ -28,6 +28,8 @@ export interface BuyerTrade {
   seller: string;
   passProof: { id: string; url: string; status: string; failed?: string[] };
   paymentProof?: { id: string; url: string; status: string };
+  /** When the buyer said the UPI payment was sent (unix seconds), without a proof of their own. */
+  sentAt?: number;
   request?: RequestMsg;
   /** When the agent calls markPaymentStarted if the seller is still silent (unix seconds); set once the buyer has paid. */
   markAt?: number;
@@ -289,11 +291,11 @@ export class Buyer {
 
   /** The seller's decision for this trade, as posted on the decisions topic. */
   private decision(tradeId: string): DecisionMsg | undefined {
-    return this.d.store.messages('decisions', tradeId)[0]?.body as DecisionMsg | undefined;
+    // The latest: the seller may decline and then decide again (another cover level, /requote).
+    return this.d.store.messages('decisions', tradeId).at(-1)?.body as DecisionMsg | undefined;
   }
 
   private async finishPayment(tradeId: string, proofId: string) {
-    const { cfg } = this.d;
     const p = await this.d.evidence.waitProof(proofId, 20 * 60_000);
     const t = this.get(tradeId)!;
     t.paymentProof = { ...t.paymentProof!, status: p.status };
@@ -302,7 +304,33 @@ export class Buyer {
       t.phase = 'requested';
       return this.save(t);
     }
-    // The buyer has proven paying. If the seller's side is still missing near the deadline, ask for more time.
+    this.save(t);
+    await this.awaitMatch(tradeId);
+  }
+
+  /**
+   * The buyer says the UPI payment is sent, with no proof of its own: the seller's bank proof decides, checking the
+   * amount and that the sender's name is the buyer's. The agent then waits for the match as after a proof.
+   */
+  async markSent(tradeId: string) {
+    const t = this.get(tradeId);
+    if (!t) throw new Error('unknown trade');
+    if (t.phase !== 'requested') throw new Error(`trade is ${t.phase}`);
+    const decision = this.decision(tradeId);
+    if (decision?.outcome !== 'insured') throw new Error('trade is not insured');
+    t.phase = 'payment_proving';
+    t.sentAt = Math.floor(Date.now() / 1000);
+    this.note(t, "buyer says the UPI payment is sent; waiting for the seller's bank check");
+    this.save(t);
+    void this.awaitMatch(tradeId).catch((err) => this.d.log(`[buyer] ${tradeId} waiting for the payment match failed: ${err.message}`));
+    return { tradeId, phase: t.phase };
+  }
+
+  /** After paying: asks for more time near the deadline if the seller is silent, then waits for the payment match. */
+  private async awaitMatch(tradeId: string) {
+    const { cfg } = this.d;
+    const t = this.get(tradeId)!;
+    // If the seller's side is still missing near the deadline, ask for more time.
     const payBy = this.decision(tradeId)?.payBy;
     const nowS = Math.floor(Date.now() / 1000);
     const markAt = payBy ? markPaymentStartedAt(payBy, cfg.escrow.markPaymentStartedLeadMinutes, nowS) : undefined;
@@ -327,7 +355,10 @@ export class Buyer {
           ? `payment didn't match: ${outcome.failed.join('; ') || 'see the evidence service'}`
           : 'payment not matched yet',
     );
-    if (outcome.status === 'mismatch') await this.refund(after, outcome.attestation);
+    // Refund only when the buyer's own bank proof passed: then both sides were read and disagree. A failed check of the
+    // seller's bank alone (a name the bank shortened oddly, say) leaves the buyer free to prove the payment instead.
+    if (outcome.status === 'mismatch' && after.paymentProof?.status === 'success') await this.refund(after, outcome.attestation);
+    else if (outcome.status === 'mismatch') this.note(after, 'the buyer can prove the payment from their own bank; otherwise the trade expires at its deadline');
     this.save(after);
   }
 

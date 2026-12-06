@@ -46,7 +46,7 @@ export function useCreateTrade() {
 
 export type TradeActionInput =
   | { action: "set_cover"; coverPct: number }
-  | { action: "approve_cover" | "requote" | "retry_claim" | "repay" | "recheck_hold" }
+  | { action: "approve_cover" | "requote" | "retry_claim" | "repay" | "recheck_hold" | "buyer_sent" }
   | { action: "buyer_payment" | "seller_payment"; utr?: string }
   | { action: "report_hold"; utr: string }
   | { action: "write_off"; approvedBy: string };

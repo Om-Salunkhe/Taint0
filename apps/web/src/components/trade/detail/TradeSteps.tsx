@@ -326,9 +326,19 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
       </div>
 
       <ProofStatus label="Buyer's payment proof" proof={trade.buyerPaymentProof} />
-      <ProofStatus label="Seller's receipt proof" proof={trade.sellerPaymentProof} />
+      <ProofStatus label="Seller's bank check" proof={trade.sellerPaymentProof} />
 
-      {paid && <p className="text-success-light text-xs">Both proofs matched: Escrow released the USDC to the buyer.</p>}
+      {trade.buyerSentAt && !paid && !closed && (
+        <p className="text-foreground-secondary text-xs">
+          The buyer says the payment is sent ({new Date(trade.buyerSentAt).toLocaleTimeString()}).
+        </p>
+      )}
+
+      {paid && (
+        <p className="text-success-light text-xs">
+          The seller&apos;s bank showed the payment from the buyer: Escrow released the USDC to the buyer.
+        </p>
+      )}
       {closed && (
         <p className="text-muted text-xs">
           {trade.sellerPhase === "refunded"
@@ -339,7 +349,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
         </p>
       )}
 
-      {role === "buyer" && actions.includes("buyer_payment") && (
+      {role === "buyer" && actions.includes("buyer_sent") && (
         <div className="space-y-3">
           <h3 className="text-foreground text-lg font-semibold tabular-nums">Pay {formatInr(trade.amountInr)} by UPI</h3>
           {trade.upiUri ? (
@@ -355,31 +365,43 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
           ) : (
             <p className="text-muted text-xs">The seller&apos;s UPI ID isn&apos;t set on the agents, so there is no QR code. Pay the seller as agreed.</p>
           )}
-          <p className="text-muted text-xs">Then prove the payment from your netbanking. Enter the UTR if you have it.</p>
+          <p className="text-muted text-xs">
+            Pay from the bank account you registered with: the seller&apos;s bank check matches the sender&apos;s name to it.
+          </p>
+          <ActionButton pending={pending} onClick={() => void run("The seller was told the payment is sent", { action: "buyer_sent" })}>
+            I&apos;ve sent the money
+          </ActionButton>
+        </div>
+      )}
+
+      {role === "buyer" && actions.includes("buyer_payment") && trade.buyerPaymentProof?.status !== "success" && (
+        <details className="space-y-3 text-xs">
+          <summary className="text-muted cursor-pointer">Prove the payment from your own bank instead (uses a verification)</summary>
           <UtrInput value={utr} onChange={setUtr} optional />
           <ActionButton
             pending={pending}
             disabled={!utrOk}
             onClick={() => void run("Payment proof started", { action: "buyer_payment", utr: utr || undefined })}
           >
-            I&apos;ve paid: prove it
+            Prove my payment
           </ActionButton>
-        </div>
+        </details>
       )}
 
       {role === "seller" && actions.includes("seller_payment") && (
         <div className="space-y-2">
           <p className="text-foreground-secondary text-sm">
-            When {formatInr(trade.amountInr)} reaches your account, prove you received it. When both proofs match, Escrow
-            releases the USDC.
+            When {formatInr(trade.amountInr)} reaches your bank account, check it. Reclaim reads your newest transactions
+            and the payment counts only if the amount matches and the sender&apos;s name is the buyer&apos;s registered bank
+            account. Then Escrow releases the USDC.
           </p>
           <UtrInput value={utr} onChange={setUtr} optional />
           <ActionButton
             pending={pending}
             disabled={!utrOk}
-            onClick={() => void run("Receipt proof started", { action: "seller_payment", utr: utr || undefined })}
+            onClick={() => void run("Bank check started", { action: "seller_payment", utr: utr || undefined })}
           >
-            I&apos;ve received it: prove it
+            Money received: check my bank
           </ActionButton>
         </div>
       )}

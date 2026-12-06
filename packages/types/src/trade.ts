@@ -164,6 +164,7 @@ export type TradeAction =
   | "approve_cover"
   | "requote"
   | "set_cover"
+  | "buyer_sent"
   | "buyer_payment"
   | "seller_payment"
   | "report_hold"
@@ -186,6 +187,8 @@ export interface TradeDetail {
   sellerPhase?: string;
   bankProof?: ProofLink;
   buyerPaymentProof?: ProofLink;
+  /** When the buyer said the UPI payment was sent (ISO), without a proof of their own. */
+  buyerSentAt?: string;
   sellerPaymentProof?: ProofLink;
   holdProof?: ProofLink;
   /** Last four digits of the UTR the seller entered. */

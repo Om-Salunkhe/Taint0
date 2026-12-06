@@ -44,6 +44,17 @@ export interface MatchData {
   amount?: number;
   txnAt?: string;
   direction?: 'debit' | 'credit';
+  /** `pass_sbi`: keyed hashes of the holder's name, never the name. */
+  name?: NameKeys;
+  /** Seller UPI checks: keyed hashes of the words in the credit row, in order, for the sender-name rule. */
+  payer?: string[];
+}
+
+/** Keyed hashes of a holder's name: each word, each word's prefixes, and the start of the name run together. */
+export interface NameKeys {
+  words: string[];
+  prefixes: string[][];
+  runs: string[];
 }
 
 export interface Evaluation {
@@ -153,6 +164,51 @@ export const attesterInfo = (): AttesterInfo => ({
 /** Keyed hash, so IDs are stable per account / UTR but can't be reversed or linked without the salt. */
 const hashId = (kind: string, value: string) => `0x${createHmac('sha256', env.attesterIdSalt).update(`${kind}:${value}`).digest('hex')}`;
 
+// ---- the sender's name: the seller's credit row names the Proof 1 holder ----
+// Kept as keyed hashes so no name is stored. UPI rows often cut the name ("ASHA R", "ASHARAO"), so a full word
+// next to the start of another name word, or the name run together and cut after the first word, also counts.
+
+const TITLES = new Set(['MR', 'MRS', 'MS', 'MISS', 'SHRI', 'SMT', 'KUM', 'DR']);
+const letterTokens = (s: string) => s.toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(' ').filter(Boolean);
+const nameHash = (v: string) => hashId('name', v);
+
+export function nameKeys(name: string | undefined): NameKeys | undefined {
+  const words = letterTokens(name ?? '').filter((w) => w.length > 1 && !TITLES.has(w));
+  if (!words.length) return undefined;
+  const runs = new Set<string>();
+  for (const order of words.length > 1 ? [words, [...words].reverse()] : [words]) {
+    const run = order.join('');
+    // Past the first word: the first name alone isn't the full name run together.
+    const from = order.length > 1 ? Math.max(order[0]!.length + 1, 6) : run.length;
+    for (let n = from; n <= run.length; n++) runs.add(nameHash(run.slice(0, n)));
+  }
+  return {
+    words: words.map(nameHash),
+    prefixes: words.map((w) => Array.from({ length: w.length }, (_, i) => nameHash(w.slice(0, i + 1)))),
+    runs: [...runs],
+  };
+}
+
+export const payerTokens = (row: string) => letterTokens(row).map(nameHash);
+
+/** Whether the credit row's words name the holder. */
+export function payerIsHolder(keys: NameKeys | undefined, tokens: string[] | undefined): boolean {
+  if (!keys || !tokens?.length) return false;
+  const has = new Set(tokens);
+  if (keys.words.every((w) => has.has(w))) return true;
+  if (tokens.some((t) => keys.runs.includes(t))) return true;
+  if (keys.words.length < 2) return false;
+  // A full word with the start of another name word beside it ("ASHA R"), or one word further on past a middle name
+  // the bank doesn't show ("ASHA KUMARI RA" for ASHA RAO); that further start needs at least 2 letters.
+  const startsWord = (n: string | undefined, j: number) => n !== undefined && keys.prefixes.some((p, k) => k !== j && p.includes(n));
+  const startsWord2 = (n: string | undefined, j: number) => n !== undefined && keys.prefixes.some((p, k) => k !== j && p.slice(1).includes(n));
+  return tokens.some((t, i) => {
+    const j = keys.words.indexOf(t);
+    if (j < 0) return false;
+    return startsWord(tokens[i - 1], j) || startsWord(tokens[i + 1], j) || startsWord2(tokens[i - 2], j) || startsWord2(tokens[i + 2], j);
+  });
+}
+
 /** Signs `fields` as `types` with the attester key and domain, adding `attestedAt` and the 30-minute `expiresAt`. */
 function signTyped<T extends { attestedAt: number; expiresAt: number }>(
   types: Record<string, { name: string; type: string }[]>,
@@ -248,6 +304,7 @@ export function evaluate(check: CheckId, input: CheckInput, proofs: VerifiedProo
     rules.push(required('Account number revealed', !!account, account?.masked ? 'The bank masked part of the number; the ID uses the visible digits.' : undefined));
     if (account) buyerId = hashId('buyer', account.digits);
     rules.push(holderRule());
+    match.name = nameKeys(params.account_holder_name);
 
     // YONO shows no opening date, so age can't gate the pass. It is signed as `ageVerified` instead, and an
     // unproven age raises the underwriters' premium rather than blocking the trade.
@@ -261,7 +318,7 @@ export function evaluate(check: CheckId, input: CheckInput, proofs: VerifiedProo
     });
 
     const asked = Array.from({ length: PASS_ROWS }, (_, i) => params[`row_${i + 1}`]);
-    const rows = fillDirections(asked.map(parseRowText).filter((r) => r !== undefined));
+    const rows = fillDirections(asked.map((v) => parseRowText(v)).filter((r) => r !== undefined));
     const usable = rows.length > 0 && rows.every((r) => r.balance !== undefined);
     // Shape only (which parts parsed), never the values: shows how the agent wrote the rows.
     const shapes = asked.map((v, i) => (v?.trim() ? `row ${i + 1}: ${rowShape(v)}` : undefined)).filter(Boolean);
@@ -328,8 +385,11 @@ export function evaluate(check: CheckId, input: CheckInput, proofs: VerifiedProo
     // description (SBI: UPI/DR/<UTR>/...). With no UTR given, take the newest row with the amount and direction.
     const expected = CHECKS[check].party === 'buyer' ? 'debit' : 'credit';
     const raws = Array.from({ length: UPI_ROWS }, (_, i) => params[`row_${i + 1}`]).filter((v): v is string => !!v?.trim());
+    const kotak = CHECKS[check].bank === 'KOTAK';
     const parsed = raws.flatMap((raw) => {
-      const row = parseRowText(raw);
+      const row = parseRowText(raw, { balanceOptional: kotak });
+      // Kotak marks money out with a minus sign and leaves money in unsigned (no Dr/Cr, no balance to compare).
+      if (row && kotak && !row.direction) row.direction = 'credit';
       return row ? [{ raw, row }] : [];
     });
     const filled = fillDirections(parsed.map((p) => p.row));
@@ -345,6 +405,7 @@ export function evaluate(check: CheckId, input: CheckInput, proofs: VerifiedProo
     match.amount = hit?.row.amount;
     match.txnAt = hit?.row.at.toISOString();
     match.direction = direction;
+    if (hit && expected === 'credit') match.payer = payerTokens(hit.raw);
 
     rules.push(
       required(
@@ -420,22 +481,37 @@ export function signWalletPass(
 const sameAccount = (a?: MatchData, b?: MatchData) =>
   !!a && !!b && (a.accountHash && b.accountHash ? a.accountHash === b.accountHash : !!a.accountLast4 && a.accountLast4 === b.accountLast4);
 
-export function matchPayment(tradeId: string, pass: MatchData | undefined, buyer: MatchData, seller: MatchData) {
-  const sameDay = !!buyer.txnAt && !!seller.txnAt && buyer.txnAt.slice(0, 10) === seller.txnAt.slice(0, 10);
-  const rules: RuleResult[] = [
-    required('Same UTR on both sides', !!buyer.utrHash && buyer.utrHash === seller.utrHash),
-    required('Same amount on both sides', buyer.amount !== undefined && seller.amount !== undefined && Math.abs(buyer.amount - seller.amount) < 0.005),
-    required('Same day on both sides', sameDay),
-    // Masked account numbers fall back to the last 4 digits.
-    required("Buyer's debit comes from the Proof 1 account", sameAccount(pass, buyer), pass ? undefined : 'Proof 1 has not run for this trade.'),
-  ];
-  const ok = rules.every((r) => r.pass);
+/**
+ * The payment match the escrow releases on. The seller's passed proof is always needed: the credit with the trade
+ * amount is in the seller's account. With the buyer's proof too, both sides must agree and the debit must come from
+ * the Proof 1 account. Without it, the credit row must name the Proof 1 holder. Either way a UTR pays for one trade.
+ */
+export function matchPayment(tradeId: string, pass: MatchData | undefined, buyer: MatchData | undefined, seller: MatchData, utrUsedElsewhere = false) {
+  const rules: RuleResult[] = [];
+  const named = payerIsHolder(pass?.name, seller.payer);
+  const nameNote = !pass ? 'Proof 1 has not run for this trade.' : !pass.name ? 'Proof 1 did not read the holder name.' : undefined;
+  if (buyer) {
+    const sameDay = !!buyer.txnAt && !!seller.txnAt && buyer.txnAt.slice(0, 10) === seller.txnAt.slice(0, 10);
+    rules.push(
+      required('Same UTR on both sides', !!buyer.utrHash && buyer.utrHash === seller.utrHash),
+      required('Same amount on both sides', buyer.amount !== undefined && seller.amount !== undefined && Math.abs(buyer.amount - seller.amount) < 0.005),
+      required('Same day on both sides', sameDay),
+      // Masked account numbers fall back to the last 4 digits.
+      required("Buyer's debit comes from the Proof 1 account", sameAccount(pass, buyer), pass ? undefined : 'Proof 1 has not run for this trade.'),
+      // The account match already ties the payment to the buyer; banks shorten names, so the name only informs here.
+      { rule: "Sender's name matches the buyer's bank account", pass: named, kind: 'bonus', ...(nameNote ? { note: nameNote } : {}) },
+    );
+  } else {
+    rules.push(required("Sender's name matches the buyer's bank account", named, nameNote));
+  }
+  rules.push(required('UTR not used by another trade', !!seller.utrHash && !utrUsedElsewhere));
+  const ok = rules.filter((r) => r.kind === 'required').every((r) => r.pass);
   const attestation = sign({
     tradeId,
     check: 'payment_match',
     pass: ok,
     buyerId: ZeroHash,
-    utrHash: buyer.utrHash ?? ZeroHash,
+    utrHash: seller.utrHash ?? buyer?.utrHash ?? ZeroHash,
     salary: false,
     ageVerified: false,
     proofTimestamp: 0,

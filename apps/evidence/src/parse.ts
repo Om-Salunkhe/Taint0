@@ -77,7 +77,8 @@ export function parseDirection(raw: string | undefined): 'debit' | 'credit' | un
 }
 
 // A money value has a currency mark, a thousands comma or decimals, so UPI reference numbers and dates don't count.
-const MONEY = /([-+−]?)\s*(₹|rs\.?\s*|inr\s*)?(\d[\d,]*(?:\.\d{1,2})?)(?![\d/]|\.\d)/gi;
+// A comma counts only between digit groups (1,000 or 1,23,456): "06 Dec 2026, UPI/..." is a year and a separator.
+const MONEY = /([-+−]?)\s*(₹|rs\.?\s*|inr\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d/]|\.\d)/gi;
 const moneyIn = (s: string) => [...s.matchAll(MONEY)].filter((m) => m[2] || /[,.]/.test(m[3]));
 
 /** Shape of a copied row without its values, for diagnosing parse failures. */
@@ -116,13 +117,14 @@ export function fillDirections(rows: StatementRow[]): StatementRow[] {
  * One statement row copied as on-screen text, e.g. "02 Dec 2026 UPI/DR/412300001111/SHOP -500.00 12,345.67".
  * The last two money values are the amount and the balance; the direction comes from a sign or the description.
  */
-export function parseRowText(raw: string | undefined): StatementRow | undefined {
+export function parseRowText(raw: string | undefined, opts: { balanceOptional?: boolean } = {}): StatementRow | undefined {
   const s = raw?.trim();
   if (!s || NONE.test(s)) return undefined;
   if (s.includes('|')) return parseStatementRows(s)?.[0];
   const money = moneyIn(s);
-  if (money.length < 2) return undefined;
-  const [amt, bal] = money.slice(-2);
+  // Kotak's recent transactions show no balance: one money value is the amount, where the caller allows it.
+  if (money.length < (opts.balanceOptional ? 1 : 2)) return undefined;
+  const [amt, bal] = money.length >= 2 ? money.slice(-2) : [money[0]!, undefined];
   // Read the date only before the amounts: "5,000.00 10,000.00" would otherwise look like 0.00.10.
   const at = parseDate(s.slice(0, amt.index));
   if (!at) return undefined;
@@ -133,7 +135,7 @@ export function parseRowText(raw: string | undefined): StatementRow | undefined 
     description,
     amount: parseAmount(amt[3])!,
     direction: sign ?? parseDirection(description) ?? parseDirection(s.slice(amt.index! + amt[0].length)),
-    balance: parseAmount(bal[3]),
+    balance: bal && parseAmount(bal[3]),
   };
 }
 
@@ -213,14 +215,17 @@ export function parseStatementRows(raw: string | undefined): StatementRow[] | un
     const balanceCell = money.length >= 2 ? money[money.length - 1] : undefined;
     const text = rest.filter((_, i) => !money.some((m) => m.i === i));
     const description = text.reduce((a, b) => (b.length > a.length ? b : a), '');
+    const sign = moneyIn(amountCell.v)[0]![1];
     rows.push({
       at,
       description,
       amount: parseAmount(amountCell.v)!,
-      // An explicit Dr/Cr cell or marker wins; else the description (UPI/DR, UPI/CR); else balances decide later.
+      // An explicit Dr/Cr cell or marker wins; then a +/- sign on the amount (Kotak); else the description (UPI/DR,
+      // UPI/CR); else balances decide later.
       direction:
         parseDirection(text.find((t) => /^(dr|cr|debit|credit)\.?$/i.test(t))) ??
         parseDirection(amountCell.v) ??
+        (sign === '+' ? 'credit' : sign === '-' || sign === '−' ? 'debit' : undefined) ??
         parseDirection(description),
       balance: balanceCell && parseAmount(balanceCell.v),
     });

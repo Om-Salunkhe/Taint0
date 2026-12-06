@@ -277,6 +277,28 @@ const refund = contracts.called('refundOnMismatch')[0].args as [string, { statem
 assert.deepEqual([refund[0], refund[1].statement.pass], ['tz-f3', false]);
 assert.equal(contracts.called('release').length, 1, 'no release on a mismatch');
 
+// ---- 3b. The buyer says "sent" with no proof; a failed check of the seller's bank alone is no refund ----
+const ts1 = await insure('tz-s1', '30123456791');
+store.saveWorkflow('buyer', 'tz-s1', {
+  tradeId: 'tz-s1',
+  phase: 'requested',
+  amountInr: 500,
+  amountMicroUsdc: '5600000',
+  coverSeconds: 3_600,
+  seller: cfg.accounts.seller.id,
+  passProof: { id: 'p', url: 'https://verify.invalid/p', status: 'success' },
+  request: requestFor(cfg, ts1, '5600000'),
+  notes: [],
+} satisfies BuyerTrade);
+// The seller's bank check has already come back failed.
+trades.set('tz-s1', withMismatchedPayment(ts1, '412345678911', '30123456791'));
+const sent = await buyer.markSent('tz-s1');
+assert.equal(sent.phase, 'payment_proving');
+assert.ok(buyer.get('tz-s1')!.sentAt);
+await until(() => !!buyer.get('tz-s1')?.notes.some((n) => /prove the payment from their own bank/.test(n)), 'the buyer is told to prove it');
+assert.equal(buyer.get('tz-s1')!.phase, 'requested', 'the buyer can still prove the payment');
+assert.equal(contracts.called('refundOnMismatch').length, 1, 'no refund without the buyer’s own proof');
+
 const expiries = contracts.called('expire').length;
 contracts.policies.set('tz-f3', { status: 'Cancelled' });
 await seller.expire('tz-f3');

@@ -5,7 +5,7 @@ import type { CheckId } from './checks.js';
 import * as store from './store.js';
 import type { TradeEvidence } from './types.js';
 
-const SELLER_UPI: CheckId[] = ['upi_received_sbi', 'upi_received_icici'];
+const SELLER_UPI: CheckId[] = ['upi_received_sbi', 'upi_received_icici', 'upi_received_kotak'];
 
 export function recordResult(tradeId: string, check: CheckId, proofId: string, result: Evaluation) {
   const t = store.getTrade(tradeId);
@@ -20,9 +20,15 @@ export function recordResult(tradeId: string, check: CheckId, proofId: string, r
     ...(result.walletPass && { walletPass: result.walletPass }),
   };
 
+  // The seller's bank proof decides; the buyer's own proof, when it passed, is checked against it too. A passed match
+  // stands (the escrow may already have released on it).
   const buyer = t.results.upi_sent_sbi;
-  const seller = SELLER_UPI.map((c) => t.results[c]).find(Boolean);
-  if (buyer?.pass && seller?.pass) t.payment = matchPayment(tradeId, t.results.pass_sbi?.match, buyer.match, seller.match);
+  const seller = SELLER_UPI.map((c) => t.results[c]).find((r) => r?.pass);
+  if (seller && !t.payment?.pass) {
+    const utr = seller.match.utrHash;
+    const usedElsewhere = !!utr && store.allTrades().some((o) => o.tradeId !== tradeId && o.payment?.pass && o.payment.attestation.statement.utrHash === utr);
+    t.payment = matchPayment(tradeId, t.results.pass_sbi?.match, buyer?.pass ? buyer.match : undefined, seller.match, usedElsewhere);
+  }
   store.saveTrade();
 }
 

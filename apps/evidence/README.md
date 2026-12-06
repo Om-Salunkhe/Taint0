@@ -16,6 +16,7 @@ signed attestations and keyed hashes leave it.
 | `details_sbi` | Holder name; tries an old statement row for age | buyer | working (age not yet read) |
 | `age_email_sbi` | Account age from a 6+ month old DKIM-signed SBI email | buyer | experimental: Gmail doesn't open in the verification browser |
 | `upi_received_icici` | Proof 2 seller on ICICI | seller | experimental: ICICI sign-in doesn't complete in the verification browser |
+| `upi_received_kotak` | Proof 2 seller on Kotak net banking: the UPI credit, by UTR or amount | seller | experimental: not yet run on a real account |
 | `hold_demo` | **Proof 3**: an active hold naming the trade's UTR, on the labelled Demo Bank test bank (`apps/demo-bank`); needs `utr` | seller | built; needs `DEMO_BANK_URL` on a public URL |
 
 `pass_sbi` also signs rounded **risk numbers** when the rows cover 14 days: `balanceMultiple` (lowest balance ÷ trade
@@ -104,11 +105,15 @@ while (p.status === 'pending') {
 // 4. Read the trade any time.
 const trade: TradeEvidence = await fetch(`${API}/v1/trades/trade-42`).then((r) => r.json());
 // trade.pass        → Proof 1 { pass, ageVerified, salary, attestation }
-// trade.payment     → UPI match { pass, rules, attestation }, once both UPI sides passed
+// trade.payment     → UPI match { pass, rules, attestation }, once the seller's side passed
 ```
 
 For Proof 2, after the buyer pays:
-- The buyer starts `upi_sent_sbi` and the seller starts `upi_received_sbi`, both on the same `tradeId` and `amountInr`.
+- The seller starts `upi_received_sbi` or `upi_received_kotak` on the trade's `tradeId` and `amountInr`. That alone can
+  make the match: the credit has the trade amount, and the row's sender name is the Proof 1 holder name (keyed hashes;
+  "ASHA R" and "ASHARAO" count for Asha Rao, "ASHA" alone doesn't). A UTR pays for one trade only.
+- The buyer may also run `upi_sent_sbi`. With both sides, they must agree on UTR, amount and day, and the debit must
+  come from the Proof 1 account; the sender name is then informational.
 - Send `utr` if the user typed it in your UI. It is optional, and without it the newest row with the amount is used.
 
 ### What the UI should show

@@ -236,6 +236,16 @@ export function apiServer(d: {
     '/trades/:id/buyer-payment',
     wrap((req) => d.buyer.startPayment(id(req), req.body?.utr === undefined ? undefined : parse(utr, req.body.utr))),
   );
+  // Picks up a payment match the evidence service made outside a running proof, posts it and releases the USDC.
+  app.post(
+    '/trades/:id/sync-payment',
+    wrap((req) => d.seller.syncPayment(id(req))),
+  );
+  // The buyer says the UPI payment is sent; the seller's bank proof then decides.
+  app.post(
+    '/trades/:id/buyer-sent',
+    wrap((req) => d.buyer.markSent(id(req))),
+  );
   app.post(
     '/trades/:id/seller-payment',
     wrap((req) => d.seller.startPaymentProof(id(req), req.body?.utr === undefined ? undefined : parse(utr, req.body.utr))),

@@ -175,6 +175,8 @@ const EnvSchema = z.object({
   /** The seller's UPI ID and name, for the payment QR code. Served by the API only; never posted to a topic. */
   SELLER_UPI_ID: z.string().regex(/^[\w.-]+@[\w.-]+$/, 'expected a UPI ID like name@bank').optional().or(z.literal('').transform(() => undefined)),
   SELLER_UPI_NAME: z.string().max(60).optional(),
+  /** The seller's bank, which picks the payment-received proof. */
+  SELLER_BANK: z.enum(['sbi', 'kotak']).default('sbi'),
   INSURER_MODEL: z.string().min(1),
   RECOVERY_MODEL: z.string().min(1),
   JSON_RPC_URL: z.string().url(),
@@ -211,6 +213,7 @@ export interface Config extends FileConfig {
   apiHost: string;
   apiToken?: string;
   sellerUpi?: { vpa: string; name?: string };
+  sellerBank: 'sbi' | 'kotak';
   matchingFeeAccount?: string;
   insurerModel: string;
   recoveryModel: string;
@@ -282,6 +285,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiToken: e.API_TOKEN,
     matchingFeeAccount: e.MATCHING_FEE_ACCOUNT,
     sellerUpi: e.SELLER_UPI_ID ? { vpa: e.SELLER_UPI_ID, name: e.SELLER_UPI_NAME || undefined } : undefined,
+    sellerBank: e.SELLER_BANK,
     insurerModel: e.INSURER_MODEL,
     recoveryModel: e.RECOVERY_MODEL,
     jsonRpcUrl: e.JSON_RPC_URL,
