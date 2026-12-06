@@ -5,13 +5,19 @@ import type { CreateTradeInput, CreateTradeResponse, TradeDetail, TradeSummary }
 import { HttpError, getJson, getPage, lastEtag, newIdempotencyKey, poll, postJson } from "./http";
 import { AGENTS_DASHBOARD_KEY } from "./agents";
 
-/** Trades, newest first. The hub filters and counts on screen, so it asks for the largest page the API serves. */
+/**
+ * Trades, newest first. The hub filters and counts on screen, so it asks for the largest page the API serves.
+ * `agentsOnline: false`: the agents are down and the list holds only the trades the contracts know.
+ */
 export function useTradesList() {
-  return useQuery<{ trades: TradeSummary[]; total: number }>({
+  return useQuery<{ trades: TradeSummary[]; total: number; agentsOnline: boolean }>({
     queryKey: ["trades", "list"],
     queryFn: async () => {
-      const { items, total } = await getPage<TradeSummary>("/api/trades?sort=-createdAt&limit=100", "Couldn't load the trades");
-      return { trades: items, total };
+      const { items, total, headers } = await getPage<TradeSummary>(
+        "/api/trades?sort=-createdAt&limit=100",
+        "Couldn't load the trades",
+      );
+      return { trades: items, total, agentsOnline: headers.get("X-Agents-Online") !== "false" };
     },
     refetchInterval: poll(10_000),
   });

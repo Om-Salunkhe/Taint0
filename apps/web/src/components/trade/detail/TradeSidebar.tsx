@@ -17,12 +17,31 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 const TX_LABEL: Record<string, string> = {
-  createPolicy: "Policy created",
+  createPolicy: "Cover bought",
   lock: "USDC locked in escrow",
-  cancel: "Policy cancelled",
+  release: "Released to the buyer",
+  cancel: "Cover cancelled",
+  refund: "Refunded to the seller",
   expire: "Escrow expired",
+  close: "Cover ended",
   claim: "Claim paid",
   repay: "Repaid",
+};
+
+const POLICY_LABEL: Record<string, string> = {
+  created: "Bought, escrow pending",
+  locked: "Waiting for payment",
+  active: "Active",
+  claimed: "Claim paid",
+  closed: "Ended",
+  cancelled: "Cancelled",
+};
+
+const ESCROW_LABEL: Record<string, string> = {
+  locked: "Holding the USDC",
+  released: "Released to the buyer",
+  refunded: "Refunded to the seller",
+  expired: "Expired, refunded",
 };
 
 const TOPIC_LABEL: Record<string, string> = {
@@ -35,6 +54,7 @@ const TOPIC_LABEL: Record<string, string> = {
 /** The trade's terms and every public record of it: contract transactions, HCS topics, proof hashes. */
 export function TradeSidebar({ trade }: { trade: TradeDetail }) {
   const d = trade.decision;
+  const chain = trade.chain.value;
   const feeUsdc = d?.weightedFeeBps !== undefined ? (trade.amountUsdc * d.weightedFeeBps) / 10_000 : undefined;
   const lockBps = d?.outcome === "insured"
     ? Math.max(0, ...trade.quotes.filter((q) => d.chosen.some((c) => c.account === q.account)).flatMap((q) => q.offers.filter((o) => o.coverPct === d.coverPct).map((o) => o.lockBps)))
@@ -70,8 +90,27 @@ export function TradeSidebar({ trade }: { trade: TradeDetail }) {
         </dl>
       </section>
 
+      <section className="border-tint/[0.08] bg-surface rounded-2xl border p-4 sm:p-5">
+        <h2 className="text-foreground text-sm font-semibold">On-chain</h2>
+        {trade.chain.error ? (
+          <p className="text-muted mt-2 text-xs">Couldn&apos;t read the contracts right now.</p>
+        ) : !chain?.policy ? (
+          <p className="text-muted mt-2 text-xs">Nothing on-chain yet. Cover is bought once the insurers have quoted.</p>
+        ) : (
+          <dl className="divide-line-subtle mt-2 divide-y">
+            <Row label="Cover">{POLICY_LABEL[chain.policy.status]}</Row>
+            {chain.escrow && <Row label="Escrow">{ESCROW_LABEL[chain.escrow.status]}</Row>}
+            {chain.policy.shares.map((sh) => (
+              <Row key={sh.pool} label={sh.insurerName}>
+                {formatUsdc(sh.coverUsdc)} USDC cover · {formatUsdc(sh.feeUsdc)} fee
+              </Row>
+            ))}
+          </dl>
+        )}
+      </section>
+
       <section className="border-tint/[0.08] bg-surface space-y-2 rounded-2xl border p-4 sm:p-5">
-        <h2 className="text-foreground text-sm font-semibold">On Hedera</h2>
+        <h2 className="text-foreground text-sm font-semibold">Transactions</h2>
         {trade.transactions.length === 0 ? (
           <p className="text-muted text-xs">No transactions yet.</p>
         ) : (
@@ -86,6 +125,7 @@ export function TradeSidebar({ trade }: { trade: TradeDetail }) {
             ))}
           </ul>
         )}
+        {Object.keys(trade.topicLinks).length > 0 && (
         <ul className="border-line-subtle space-y-1.5 border-t pt-2 text-xs">
           {Object.entries(trade.topicLinks).map(([k, link]) => (
             <li key={k} className="flex items-center justify-between gap-2">
@@ -96,6 +136,7 @@ export function TradeSidebar({ trade }: { trade: TradeDetail }) {
             </li>
           ))}
         </ul>
+        )}
       </section>
 
       {(trade.evidence.length > 0 || Object.keys(trade.traces).length > 0) && (

@@ -160,7 +160,7 @@ export function created(body: unknown, location: string): Response {
 }
 
 /** A page of a list: the items, with X-Total-Count and RFC 8288 Link headers for next/prev. */
-export function page<T>(request: Request, all: T[], limit: number, offset: number): Response {
+export function page<T>(request: Request, all: T[], limit: number, offset: number, headers: Record<string, string> = {}): Response {
   const items = all.slice(offset, offset + limit);
   const url = new URL(request.url);
   const at = (o: number) => {
@@ -175,6 +175,7 @@ export function page<T>(request: Request, all: T[], limit: number, offset: numbe
   return ok(request, items, "revalidate", {
     "X-Total-Count": String(all.length),
     ...(links.length ? { Link: links.join(", ") } : {}),
+    ...headers,
   });
 }
 

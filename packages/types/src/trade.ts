@@ -2,6 +2,7 @@
 // the seller's agent insures and locks the USDC, both sides prove the UPI payment, and a proven bank hold pays a claim.
 // The web app's adapter (apps/web/src/lib/adapters/trades.ts) builds these from the agents API; it adds no values.
 
+import type { ReadValue } from "./account";
 import type { InsurerKey, InsurerStyle, QuoteOfferView, RiskGroup } from "./agents";
 
 /** Whose view of a trade the UI shows. The agents hold both parties' keys; this only picks the actions offered. */
@@ -163,6 +164,79 @@ export interface RecoveryView {
   writeOff?: { approvedBy: string; at: string; tx?: string; note: string };
 }
 
+// ---------------------------------------------------------------- a trade as the contracts hold it
+// PolicyManager, Escrow and BuyerLock key every trade by keccak256(tradeId). The web app reads these itself
+// (src/server/chainTrades.ts), so the money facts on a trade page come from their owner even when the agents are down.
+
+/** PolicyManager.Status, lower-cased; `None` is a missing policy. */
+export type ChainPolicyStatus = "created" | "locked" | "active" | "claimed" | "closed" | "cancelled";
+/** Escrow.Status, lower-cased; `None` is a missing escrow. */
+export type ChainEscrowStatus = "locked" | "released" | "refunded" | "expired";
+
+/** One insurer's part of a policy (PolicyManager.getShares). */
+export interface ChainShare {
+  insurer: InsurerKey | null;
+  insurerName: string;
+  /** The insurer's pool contract. */
+  pool: string;
+  shareBps: number;
+  coverUsdc: number;
+  /** What the seller paid this insurer: its pool's fee plus the insurer's margin. */
+  feeUsdc: number;
+  paidUsdc: number;
+}
+
+export interface ChainPolicy {
+  status: ChainPolicyStatus;
+  amountUsdc: number;
+  amountInr: number;
+  coverPct: number;
+  coverUsdc: number;
+  feeUsdc: number;
+  coverHours: number;
+  createdAt: string;
+  /** Unix seconds; 0 until set. */
+  lockDeadline: number;
+  startedAt: number;
+  endsAt: number;
+  claimPaidUsdc: number;
+  writtenOff: boolean;
+  shares: ChainShare[];
+}
+
+export interface ChainEscrow {
+  status: ChainEscrowStatus;
+  amountUsdc: number;
+  /** Payment deadline, unix seconds, with any extension. */
+  deadline: number;
+  paymentStarted: boolean;
+}
+
+export interface ChainBuyerLock {
+  /** The lock no claim has used yet. */
+  lockedUsdc: number;
+  /** The buyer's money waiting on a review's verdict. */
+  heldUsdc: number;
+  review: "none" | "pending" | "returned" | "forfeited";
+}
+
+/** One contract event of this trade, from the mirror node. */
+export interface ChainEvent {
+  kind: "policy_created" | "escrow_locked" | "released" | "claimed" | "cancelled" | "refunded" | "expired" | "closed";
+  hash: string;
+  link: string;
+  at: string;
+}
+
+export interface ChainTrade {
+  /** null: no policy on-chain (yet). */
+  policy: ChainPolicy | null;
+  escrow: ChainEscrow | null;
+  buyerLock: ChainBuyerLock | null;
+  /** Oldest first. null when the mirror node couldn't be read (the reads above still stand). */
+  events: ChainEvent[] | null;
+}
+
 /** What the person looking at the trade can do next, by role. */
 export type TradeAction =
   | "open_bank_proof"
@@ -210,6 +284,18 @@ export interface TradeDetail {
   traces: Partial<Record<InsurerKey, string>>;
   timeline: TradeTimelineEntry[];
   actions: Record<TradeRole, TradeAction[]>;
+  /**
+   * The trade as the contracts hold it. Amounts, cover, fees, escrow and claim above come from here when it has a
+   * policy; `value: null` with `error` when the chain couldn't be read (they are then the agents' copy).
+   */
+  chain: ReadValue<ChainTrade>;
+  /**
+   * False when the agents couldn't be reached: the trade is built from the contracts alone, and what only the agents
+   * know (proofs, quotes, the UPI QR, activity, recovery, actions) is empty.
+   */
+  agentsOnline: boolean;
+  /** The agents and the contracts disagree on where the money is: usually a transaction still confirming. */
+  syncing: boolean;
 }
 
 export interface TradeSummary {
@@ -223,6 +309,8 @@ export interface TradeSummary {
   createdAt: string;
   /** Who has to act next, if anyone. */
   waitingOn?: TradeRole;
+  /** The agents and the contracts disagree on where the money is: usually a transaction still confirming. */
+  syncing?: boolean;
 }
 
 export interface CreateTradeInput {

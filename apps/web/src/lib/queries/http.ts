@@ -106,10 +106,10 @@ export async function getJson<T>(url: string, fallback: string): Promise<T> {
 }
 
 /** A page of a list, with the total count from X-Total-Count. */
-export async function getPage<T>(url: string, fallback: string): Promise<{ items: T[]; total: number }> {
+export async function getPage<T>(url: string, fallback: string): Promise<{ items: T[]; total: number; headers: Headers }> {
   const res = await send(url, undefined, fallback);
   const items = await readJson<T[]>(res, fallback);
-  return { items, total: Number(res.headers.get("X-Total-Count") ?? items.length) };
+  return { items, total: Number(res.headers.get("X-Total-Count") ?? items.length), headers: res.headers };
 }
 
 export interface WriteOptions {

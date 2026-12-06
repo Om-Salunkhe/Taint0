@@ -78,7 +78,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
           <>
             <OfflineBanner
               title="Agents are offline"
-              message="This trade will load as soon as they're back. This page checks again on its own."
+              message="This trade has nothing on-chain yet, so it loads once they're back. This page checks again on its own."
               onRetry={() => void refetch()}
               busy={isFetching}
             />
@@ -95,8 +95,10 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
     );
   }
 
-  // The agents stopped answering after the trade loaded: keep it on screen, but no step can run until they're back.
-  const offline = isError && isServiceDown(error);
+  // The trade came from the contracts alone, or the agents stopped answering after it loaded: keep it on screen, but
+  // no step can run until they're back.
+  const stale = isError && isServiceDown(error);
+  const offline = !trade.agentsOnline || stale;
 
   const actions = trade.actions[role];
   const other: TradeRole = role === "seller" ? "buyer" : "seller";
@@ -114,14 +116,18 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
       {offline && (
         <OfflineBanner
           title="Agents are offline"
-          message={`Showing this trade as of ${new Date(dataUpdatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Actions are paused until they're back.`}
+          message={
+            !trade.agentsOnline
+              ? "Showing what the contracts hold. Proofs, quotes and activity come back with the agents; actions are paused until then."
+              : `Showing this trade as of ${new Date(dataUpdatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Actions are paused until they're back.`
+          }
           onRetry={() => void refetch()}
           busy={isFetching}
         />
       )}
       <RefreshError
         what="trade"
-        error={isError && !offline ? error : null}
+        error={isError && !stale ? error : null}
         updatedAt={dataUpdatedAt}
         onRetry={() => void refetch()}
         busy={isFetching}
@@ -138,12 +144,22 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-foreground font-mono text-xl font-semibold tracking-tight sm:text-2xl">{trade.id}</h1>
             <ToneTag tone={trade.tone}>{trade.status}</ToneTag>
+            {trade.syncing && (
+              <span title="The agents and the contracts don't agree yet, usually because a transaction is still confirming.">
+                <ToneTag tone="brand">Confirming on-chain…</ToneTag>
+              </span>
+            )}
           </div>
           <p className="text-muted font-mono text-sm tabular-nums">
             {formatUsdc(trade.amountUsdc)} USDC for {formatInr(trade.amountInr)} ·{" "}
             {trade.coverHours % 24 === 0 ? `${trade.coverHours / 24} days` : `${trade.coverHours} hours`} of cover · opened{" "}
             {new Date(trade.createdAt).toLocaleString()}
           </p>
+          {trade.chain.error && (
+            <p className="text-warning-light text-xs">
+              Couldn&apos;t read this trade from the contracts right now, so amounts are the agents&apos; copy.
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <div className="w-full sm:w-56">

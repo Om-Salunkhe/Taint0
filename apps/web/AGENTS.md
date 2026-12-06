@@ -24,7 +24,8 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 - **Components never fetch.** They call a hook in `src/lib/queries/`; hooks call only this app's `/api/*` routes.
 - **Route handlers are the backend-for-frontend.** Only they hold `AGENTS_API_TOKEN` and talk to the agents or the
   chain. `src/server/*` must never be imported by a client component.
-- **Each fact comes from its owner** (root AGENTS.md table):
+- **Each fact comes from its owner** (root AGENTS.md table). A trade is the one thing with two owners: the agents run
+  its workflow and the contracts hold its money, so its routes read both and take each field from its owner:
   - agents API: trades, quotes, decisions, phases, listings, matches, approvals, scorecards, fees earned, claims paid,
     and the settings in `config/agents.json` (`GET /config`);
   - contracts, read in `src/server/contracts.ts`: pool balance and promised cover (`getPoolMetrics`), pool caps and
@@ -54,9 +55,9 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `GET /api/trade-config` | agents `GET /config` (cached 60 s) + PolicyManager `min/maxCoverDuration`, `claimGrace` (cached 5 min) + each pool's `limits()` + deployment addresses. **Works with the agents down**: falls back to the bundled `agents.json` (`src/server/offlineConfig.ts`) with `agentsOnline: false`, so `/new` previews but can't submit |
 | `GET /api/accounts` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed`. `Cache-Control: no-store` |
 | `GET /api/pools` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
-| `GET /api/trades` | agents `GET /trades`; `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset` |
+| `GET /api/trades` | agents `GET /trades`, each row checked against the contracts' events (`syncing`, the USDC Escrow locked); `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset`. **Works with the agents down**: the trades with a policy, from the contracts alone, and `X-Agents-Online: false` |
 | `POST /api/trades` | agents `POST /trades`, with the seller's own UPI ID (`sellerUpiId`, required; `sellerUpiName`); 201 + `Location: /api/trades/{id}` |
-| `GET /api/trades/{id}` | agents `GET /trades/:id`; its ETag is the trade's version |
+| `GET /api/trades/{id}` | agents `GET /trades/:id` and the contracts at once (`src/server/trades.ts`): the money facts (amounts, cover, fees, shares, escrow, buyer lock, claim, transactions) come from PolicyManager, Escrow and BuyerLock (`src/server/chainTrades.ts`), the workflow from the agents; `syncing` when they disagree. **Works with the agents down** once the trade has a policy (`agentsOnline: false`). Its ETag is the trade's version |
 | `POST /api/trades/{id}/actions` | `{ action, ... }` → the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; `If-Match` → 412 `TRADE_CHANGED` |
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
 | `GET /api/matches` | agents `/matches` (already ranked) |
@@ -220,7 +221,6 @@ The backend wins each of these.
 | One buyer, one seller | The agents hold one buyer and one seller key; there is no per-user account. The role toggle only changes the view |
 | Pool per-trade cap vs agents' limit | Pools' `maxPerTrade` is 100 USDC on-chain while `perTradeLimitInr` in `agents.json` is ₹2–3 L; bigger trades are refused by the contract. The form shows both |
 | Buyer-lock forfeit | BuyerLock is deployed (v3) and the quotes carry `lockBps`, but the recovery agent never calls `openReview`/`proposeForfeit`, so the forfeit path can't run yet |
-| Policy state on-chain | The trade room shows policy state from the agents' workflow; it doesn't read `PolicyManager.getPolicy` itself |
 | Write-off confirmation | The UI approves a write-off (agents propose it on PolicyManager); the contract owner confirms it outside the app |
 | No sign-in, no ownership checks | Nobody logs in: the agents act for one buyer and one seller. `/api` limits writes to same-origin and rate-limits them, but anyone who can open the app can act. Per-user auth needs accounts in the agents first |
 | In-memory API state | Idempotency keys, rate limits and the read cache live in one server process: they reset on restart and aren't shared across instances. A shared store (e.g. Redis) is needed before running more than one |
@@ -252,7 +252,9 @@ bun run build:web                               # must pass before a push
 ```
 
 Without the agents running, `/pool` still shows live pool balances and caps; `/new` still renders the form and preview
-with submitting disabled; the other pages keep their layout with an "Agents are offline" banner.
+with submitting disabled; `/trades` and `/trades/[id]` show every trade that has a policy from the contracts, with
+the agents' parts (proofs, quotes, activity, actions) marked unavailable; the other pages keep their layout with an
+"Agents are offline" banner.
 
 To exercise the full trade flow offline, run the agents' real `apiServer`, `Buyer`, `Seller`, `Recovery` and `Matcher`
 on an in-memory store with the test helpers in `apps/agents/test/helpers.ts` (`evidenceStub`-style proofs signed by

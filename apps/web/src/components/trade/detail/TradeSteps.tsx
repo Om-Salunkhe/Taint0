@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   Banknote,
+  CloudOff,
   CheckCircle2,
   ExternalLink,
   Landmark,
@@ -123,6 +124,16 @@ function Waiting({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** One muted line where a part only the agents know would be, while they're down. */
+function Unavailable({ what }: { what: string }) {
+  return (
+    <p className="text-muted flex items-center gap-2 text-xs">
+      <CloudOff className="h-3.5 w-3.5 shrink-0" />
+      <span>{what} unavailable while the agents are offline.</span>
+    </p>
+  );
+}
+
 const UTR = /^\d{12}$/;
 
 /** The 12-digit UPI reference (UTR). Optional where the proof can find the payment by amount. */
@@ -233,7 +244,9 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
 
   return (
     <Card icon={ShieldCheck} title="Quotes and cover" state={state}>
-      {trade.quotes.length === 0 ? (
+      {!trade.agentsOnline ? (
+        <Unavailable what="Quotes" />
+      ) : trade.quotes.length === 0 ? (
         <Waiting>
           Waiting for insurers to quote{config ? ` (up to ${config.quoteWindowSeconds} seconds)` : ""}.
         </Waiting>
@@ -263,7 +276,7 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
           ) : (
             <p className="text-foreground font-semibold">No suitable cover, so your agent declined</p>
           )}
-          <p className="text-muted mt-1">{d.reason}</p>
+          {d.reason && <p className="text-muted mt-1">{d.reason}</p>}
         </div>
       )}
 
@@ -315,13 +328,23 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
   const closed = ["refunded", "expired", "cancelled"].includes(trade.sellerPhase ?? "");
   const payBy = trade.decision.payBy;
   const utrOk = utr === "" || UTR.test(utr);
+  const escrow = trade.chain.value?.escrow;
+  // Where the USDC is: the Escrow contract's own status when it can be read.
+  const where =
+    escrow?.status === "released"
+      ? `${formatUsdc(escrow.amountUsdc)} USDC released to the buyer`
+      : escrow?.status === "refunded" || escrow?.status === "expired"
+        ? `${formatUsdc(escrow.amountUsdc)} USDC returned to the seller`
+        : trade.escrowLocked
+          ? `${formatUsdc(escrow?.amountUsdc ?? trade.amountUsdc)} USDC held in escrow`
+          : trade.policyCreated
+            ? "Cover bought. Locking the USDC…"
+            : "Buying cover…";
 
   return (
     <Card icon={Lock} title="Payment" state={paid ? "done" : closed ? "failed" : "active"}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-muted">
-          {trade.escrowLocked ? `${formatUsdc(trade.amountUsdc)} USDC held in escrow` : trade.policyCreated ? "Cover bought. Locking the USDC…" : "Buying cover…"}
-        </span>
+        <span className="text-muted">{where}</span>
         {payBy && !paid && !closed && (
           <span className="text-foreground font-mono">
             Pay within <Countdown targetTimestamp={payBy * 1000} />
@@ -329,6 +352,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
         )}
       </div>
 
+      {!trade.agentsOnline && !paid && !closed && <Unavailable what="Payment proofs and the UPI QR code" />}
       <ProofStatus label="Buyer's payment" proof={trade.buyerPaymentProof} />
       <ProofStatus label="Seller's receipt" proof={trade.sellerPaymentProof} />
 
@@ -398,24 +422,34 @@ export function CoverCard({ trade, role, actions, run, pending }: StepProps) {
   const phases = ["paid", "hold_proving", "hold_proven", "claimed", "repaid"];
   if (!phases.includes(trade.sellerPhase ?? "")) return null;
   const endsAt = trade.decision?.endsAt;
+  const lock = trade.chain.value?.buyerLock;
 
   return (
     <Card icon={Banknote} title="Cover and claims" state={trade.claim ? "done" : "active"}>
       {endsAt && (
         <div className="flex items-center justify-between text-xs">
-          <span className="text-muted">Cover ends</span>
+          <span className="text-muted">{endsAt * 1000 < Date.now() ? "Cover ended" : "Cover ends"}</span>
           <span className="text-foreground font-mono">{new Date(endsAt * 1000).toLocaleString()}</span>
         </div>
       )}
+      {lock && lock.lockedUsdc + lock.heldUsdc > 0 && (
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-muted">Held from the buyer</span>
+          <span className="text-foreground font-mono tabular-nums">{formatUsdc(lock.lockedUsdc + lock.heldUsdc)} USDC</span>
+        </div>
+      )}
+      {!trade.agentsOnline && <Unavailable what={trade.claim ? "Recovery details" : "Reporting a bank hold"} />}
       <ProofStatus label="Bank hold" proof={trade.holdProof} />
       {trade.utrLast4 && <p className="text-muted text-xs">UPI reference ending {trade.utrLast4}</p>}
 
       {trade.claim && (
         <div className="border-success/25 bg-success/[0.06] space-y-1 rounded-xl border p-3 text-xs">
           <p className="text-foreground font-semibold">Claim paid: {formatUsdc(trade.claim.paidUsdc)} USDC</p>
+          {trade.claim.link && (
           <a href={trade.claim.link} target="_blank" rel="noopener noreferrer" className="text-brand-muted hover:text-brand inline-flex items-center gap-1">
             View on HashScan <ExternalLink className="h-3 w-3" />
           </a>
+          )}
           <p className="text-muted">If your bank releases the money later, you pay this back.</p>
         </div>
       )}
@@ -538,6 +572,14 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
 // ---------------------------------------------------------------- timeline
 
 export function TimelineCard({ trade }: { trade: TradeDetail }) {
+  if (!trade.agentsOnline) {
+    return (
+      <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6">
+        <h2 className="text-foreground text-sm font-semibold">Activity</h2>
+        <Unavailable what="Activity" />
+      </section>
+    );
+  }
   if (trade.timeline.length === 0) return null;
   return (
     <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6">
