@@ -97,6 +97,7 @@ buyer by risk group, so sellers can see who fits a sale (`GET /api/matches`).
 | An `/api` route | `apps/web/src/app/api` | Go through `route()` in `src/server/api.ts`; follow the API conventions in apps/web/AGENTS.md |
 
 Deploying (web on Vercel; agents, evidence and Demo Bank on Render): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+The live backend: agents API https://taintzero-agents.onrender.com, evidence https://taintzero-evidence.onrender.com, Demo Bank https://taintzero-demo-bank.onrender.com.
 
 ## Repo map
 

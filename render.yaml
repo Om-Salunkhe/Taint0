@@ -38,7 +38,7 @@ services:
       - key: CORS_ORIGINS # e.g. https://<your-web>.vercel.app
         sync: false
       - key: DEMO_BANK_URL # public Demo Bank URL; only needed for hold (claim) proofs
-        sync: false
+        value: https://taintzero-demo-bank.onrender.com
       # PORT is set by Render.
 
   # Buyer, seller, Sentinel, Vanguard, Alpha and recovery agents, their HTTP API, and Vanguard's x402 fraud check.
@@ -72,8 +72,8 @@ services:
         value: /var/data/agents.sqlite
 
       # Evidence service
-      - key: EVIDENCE_URL # https://taintzero-evidence.onrender.com (its public URL)
-        sync: false
+      - key: EVIDENCE_URL # the evidence service's public URL
+        value: https://taintzero-evidence.onrender.com
       - key: ATTESTER_ADDRESS # must equal the signer at <evidence>/v1/attester
         value: "0xbd1B2F74936df2C4EC7a08Cf14b7e99385F60Ca6"
 
