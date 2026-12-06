@@ -172,9 +172,6 @@ const EnvSchema = z.object({
   API_HOST: z.string().min(1),
   /** Callers must send it as `Authorization: Bearer <token>`. Required when API_HOST isn't local. */
   API_TOKEN: z.string().min(24).optional(),
-  /** The seller's UPI ID and name, for the payment QR code. Served by the API only; never posted to a topic. */
-  SELLER_UPI_ID: z.string().regex(/^[\w.-]+@[\w.-]+$/, 'expected a UPI ID like name@bank').optional().or(z.literal('').transform(() => undefined)),
-  SELLER_UPI_NAME: z.string().max(60).optional(),
   INSURER_MODEL: z.string().min(1),
   RECOVERY_MODEL: z.string().min(1),
   JSON_RPC_URL: z.string().url(),
@@ -210,7 +207,6 @@ export interface Config extends FileConfig {
   apiPort: number;
   apiHost: string;
   apiToken?: string;
-  sellerUpi?: { vpa: string; name?: string };
   matchingFeeAccount?: string;
   insurerModel: string;
   recoveryModel: string;
@@ -281,7 +277,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiHost: e.API_HOST,
     apiToken: e.API_TOKEN,
     matchingFeeAccount: e.MATCHING_FEE_ACCOUNT,
-    sellerUpi: e.SELLER_UPI_ID ? { vpa: e.SELLER_UPI_ID, name: e.SELLER_UPI_NAME || undefined } : undefined,
     insurerModel: e.INSURER_MODEL,
     recoveryModel: e.RECOVERY_MODEL,
     jsonRpcUrl: e.JSON_RPC_URL,

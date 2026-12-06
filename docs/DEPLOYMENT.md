@@ -83,7 +83,6 @@ with:
 | `EVIDENCE_URL` | `https://<evidence>.onrender.com` | |
 | `FRAUD_CHECK_URL` | `http://localhost:4300` | Vanguard's x402 fraud check runs in the same container; it isn't exposed |
 | `AGENTS_DATA_FILE` | a path on a **persistent disk**, e.g. `/var/data/agents.sqlite` | The trades live in SQLite. Without a Render disk they are lost on every deploy |
-| `SELLER_UPI_ID`, `SELLER_UPI_NAME` | optional | The buyer's payment QR code |
 
 - Attach a Render **Disk** mounted at `/var/data`.
 - Check that `GET https://<agents>.onrender.com/health` returns `{ "ok": true }`. Every other route needs

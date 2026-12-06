@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CreateTradeResponse, TradeStage, TradeSummary } from "@taintzero/types";
 import { toTradeSummaries, type RawTradesList } from "@/lib/adapters/trades";
+import { UPI_ID } from "@/lib/schemas/trade";
 import { agentsFetch } from "@/server/agents";
 import { forgetLive } from "@/server/memo";
 import { Paging, created, idempotent, page, parseBody, parseQuery, route, sortBy, sortParam } from "@/server/api";
@@ -57,6 +58,12 @@ const CreateTrade = z.object({
   coverHours: z.number({ required_error: "coverHours is required" }).positive("coverHours must be above 0"),
   coverPct: z.number().int().positive().optional(),
   buyerName: z.string().trim().min(1).max(120).optional(),
+  sellerUpiId: z
+    .string({ required_error: "sellerUpiId is required" })
+    .trim()
+    .max(100)
+    .regex(UPI_ID, "sellerUpiId must be a UPI ID like name@bank"),
+  sellerUpiName: z.string().trim().min(1).max(60).optional(),
 });
 
 /**

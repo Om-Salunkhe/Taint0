@@ -144,7 +144,10 @@ Added for [docs/PLAN.md](../../docs/PLAN.md):
   proportion.
 - **Premium from the sale.** If the seller's USDC doesn't also cover the highest premium, the sale is cut at the same
   rupee rate before the buyer's bank proof. `POST /trades` returns `amountInr`, `amountUsdc` and `reduced`: show these.
-- **UPI QR code.** With `SELLER_UPI_ID` set, `GET /trades/:id` returns `upiUri` while the buyer still has to pay.
+- **UPI QR code.** The seller gives their own UPI ID with each trade: `POST /trades` requires `sellerUpiId` (`name@bank`)
+  and takes an optional `sellerUpiName`; `POST /matches/:id/trade` and `POST /offers` take both as optional. It is
+  stored apart from the trade's workflow and is never posted to a topic, logged or listed: `GET /trades/:id` carries it
+  only inside `upiUri`, the payment QR code's link, while the buyer still has to pay.
 - **Matching.** `POST /listings` `{ amountInr, pricePaisePerUsdc }` → `{ listingId, verificationUrl }` (one bank proof);
   `GET /listings/:id`; `GET /matches?amountUsdc=&coverPct=&coverHours=` → up to three buyers with risk group and an
   indicative fee.

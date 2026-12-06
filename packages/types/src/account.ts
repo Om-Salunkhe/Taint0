@@ -23,6 +23,5 @@ export interface AgentAccountsResponse {
   seller: AgentAccount & {
     /** What the seller still owes from paid claims. PolicyManager refuses new policies while it is above 0. */
     debtUsdc: ReadValue<number>;
-    upiConfigured: boolean;
   };
 }

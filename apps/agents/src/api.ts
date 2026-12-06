@@ -19,7 +19,7 @@ import type { Pools } from './pools.js';
 import type { Recovery } from './recovery.js';
 import type { Seller } from './seller.js';
 import type { Store } from './store.js';
-import { upiPaymentUri } from './upi.js';
+import { payeeOf, upiId, upiName, upiPaymentUri } from './upi.js';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const digest = (s: string) => createHash('sha256').update(s).digest();
@@ -34,7 +34,12 @@ const StartTrade = z.object({
   buyerName: z.string().trim().min(1).max(120).optional(),
   /** The seller's chosen cover level; the seller's rule decides when left out. */
   coverPct: z.number().int().positive().optional(),
+  /** Where the buyer pays: the seller's own UPI ID, and the name UPI apps show. Only the payment QR code carries them. */
+  sellerUpiId: upiId,
+  sellerUpiName: upiName.optional(),
 });
+/** The seller's UPI ID on the matching routes: optional, so a trade from them may have no payment QR code. */
+const SellerUpi = { sellerUpiId: upiId.optional(), sellerUpiName: upiName.optional() };
 
 const wallet = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'expected a 0x wallet address');
 const NewListing = z.object({
@@ -44,8 +49,8 @@ const NewListing = z.object({
   buyerWallet: wallet.optional(),
   notifyUrl: z.string().url().max(300).optional(),
 });
-const FromMatch = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().optional() });
-const NewOffer = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().default(100) });
+const FromMatch = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().optional(), ...SellerUpi });
+const NewOffer = z.object({ amountUsdc: z.number().positive().max(1_000_000), coverHours: z.number().positive().max(24 * 365), coverPct: z.number().int().positive().default(100), ...SellerUpi });
 const Decision = z.object({ approvedBy: z.string().trim().min(1).max(80), reason: z.string().trim().min(10).max(500) });
 const LetterAccess = z.object({ signedAt: z.string().max(40), signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/) });
 
@@ -123,9 +128,10 @@ export function apiServer(d: {
   app.post(
     '/trades',
     wrap(async (req) => {
-      const { coverPct, ...trade } = parse(StartTrade, req.body);
+      const { coverPct, sellerUpiId, sellerUpiName, ...trade } = parse(StartTrade, req.body);
       if (coverPct && !cfg.pricing.coverTiers.includes(coverPct)) throw new HttpError(400, 'BAD_REQUEST', `coverPct must be one of ${cfg.pricing.coverTiers.join(', ')}`);
       const started = await d.buyer.startTrade(trade);
+      d.seller.setPayee(started.tradeId, { vpa: sellerUpiId, ...(sellerUpiName ? { name: sellerUpiName } : {}) });
       if (coverPct) d.seller.setCoverChoice(started.tradeId, coverPct);
       return started;
     }),
@@ -182,12 +188,18 @@ export function apiServer(d: {
   // The seller picks a matched buyer: the trade starts with the buyer's own wallet, and the buyer is notified.
   app.post(
     '/matches/:id/trade',
-    wrap((req) => step(d.matcher.startFromMatch(id(req), parse(FromMatch, req.body)))),
+    wrap((req) => {
+      const { sellerUpiId, sellerUpiName, ...sale } = parse(FromMatch, req.body);
+      return step(d.matcher.startFromMatch(id(req), { ...sale, payee: payeeOf({ sellerUpiId, sellerUpiName }) }));
+    }),
   );
   // Seller offers for the auto-match: amount and cover only; the agent finds the buyer and the rate.
   app.post(
     '/offers',
-    wrap((req) => step(d.matcher.addOffer(parse(NewOffer, req.body)))),
+    wrap((req) => {
+      const { sellerUpiId, sellerUpiName, ...offer } = parse(NewOffer, req.body);
+      return step(d.matcher.addOffer({ ...offer, payee: payeeOf({ sellerUpiId, sellerUpiName }) }));
+    }),
   );
   app.get(
     '/offers',
@@ -213,9 +225,10 @@ export function apiServer(d: {
       const buyer = d.buyer.get(tradeId);
       const seller = d.seller.get(tradeId);
       if (!buyer && !seller) throw new HttpError(404, 'NOT_FOUND');
-      // The QR code's link, while the buyer still has to pay.
+      // The QR code's link to the seller's UPI ID for this trade, while the buyer still has to pay.
       const paying = seller && (seller.phase === 'insured' || seller.phase === 'payment_proving');
-      const upiUri = paying && cfg.sellerUpi ? upiPaymentUri({ ...cfg.sellerUpi, amountPaise: seller.request.amountPaise, tradeId }) : undefined;
+      const payee = paying ? d.seller.payee(tradeId) : undefined;
+      const upiUri = seller && payee ? upiPaymentUri({ ...payee, amountPaise: seller.request.amountPaise, tradeId }) : undefined;
       return {
         tradeId,
         buyer,
@@ -343,7 +356,6 @@ export function apiServer(d: {
       }),
       recovery: cfg.recovery,
       models: { insurer: cfg.insurerModel, recovery: cfg.recoveryModel },
-      sellerUpiConfigured: !!cfg.sellerUpi,
       /** The bounds `POST /trades` accepts. */
       tradeLimits: { maxAmountInr: 10_000_000, maxAmountUsdc: 1_000_000, maxCoverHours: 24 * 365 },
     })),
@@ -357,7 +369,7 @@ export function apiServer(d: {
       const account = (id: string, evmAddress: string) => ({ accountId: id, evmAddress, link: hashscan(cfg.network, 'account', id) });
       return {
         buyer: account(cfg.accounts.buyer.id, d.buyer.wallet),
-        seller: { ...account(cfg.accounts.seller.id, d.seller.wallet), upiConfigured: !!cfg.sellerUpi },
+        seller: account(cfg.accounts.seller.id, d.seller.wallet),
       };
     }),
   );

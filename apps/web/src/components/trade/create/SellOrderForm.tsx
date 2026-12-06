@@ -20,7 +20,7 @@ import type { AgentAccountsResponse, AgentsDashboardResponse, TradeConfig } from
 import { useCreateTrade } from "@/lib/queries/trades";
 import { useMatches } from "@/lib/queries/listings";
 import { getModelColor, getModelKey } from "@/lib/agents/models";
-import { buildSellSchema, saleInr, type SellFormValues } from "@/lib/schemas/trade";
+import { UPI_ID, buildSellSchema, saleInr, type SellFormValues } from "@/lib/schemas/trade";
 import {
   EASE,
   Field,
@@ -90,6 +90,8 @@ export function useSellOrder({
   const coverPct = auto ? config.seller.preferredCoverPct : Number(values.cover);
 
   const inr = saleInr(amountUsdc, priceInr);
+  // The QR code is drawn from the UPI ID once it is well formed.
+  const upiReady = !errors.upiId && UPI_ID.test(values.upiId?.trim() ?? "");
   const maxFee = (amountUsdc * config.seller.maxFeeBps) / 10_000;
   const [lockMinBps, lockMaxBps] = useMemo(() => {
     const locks = Object.values(config.lockBpsByGroup);
@@ -132,6 +134,8 @@ export function useSellOrder({
         coverHours: v.coverHours,
         coverPct: v.cover === "auto" ? undefined : Number(v.cover),
         buyerName: v.buyerName || undefined,
+        sellerUpiId: v.upiId,
+        sellerUpiName: v.upiName || undefined,
       });
       if (created.reduced) {
         toast.success(`Trade opened for ${formatUsdc(created.amountUsdc)} USDC: cut so the fees fit your balance`);
@@ -208,14 +212,12 @@ export function useSellOrder({
       key: "upi",
       icon: <QrCode className="h-4 w-4" />,
       label: "Buyer pays you",
-      target: "price",
-      swapKey: `upi-${accounts ? accounts.seller.upiConfigured : accountsFailed ? "err" : "loading"}`,
-      value: accountsFailed ? (
-        <span className="text-danger-light text-xs">Account not loaded</span>
-      ) : !accounts ? null : accounts.seller.upiConfigured ? (
+      target: "upi",
+      swapKey: `upi-${upiReady}`,
+      value: upiReady ? (
         <span className="font-mono text-xs tabular-nums">{formatInr(inr)} · UPI QR</span>
       ) : (
-        <span className="text-warning-light text-xs">No UPI ID set</span>
+        <span className="text-foreground-secondary text-xs">Add your UPI ID</span>
       ),
     },
     {
@@ -305,6 +307,33 @@ export function useSellOrder({
               <span className="text-muted text-xs">/ USDC</span>
             </div>
             <FieldError message={errors.priceInr?.message} />
+          </Field>
+        </Highlight>
+
+        <Highlight id="upi" active={highlight === "upi"}>
+          <Field label="Paid to" hint="Your UPI ID, for the buyer's QR code">
+            <div className="grid gap-2 sm:grid-cols-[3fr_2fr]">
+              <input
+                type="text"
+                inputMode="email"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                {...register("upiId")}
+                placeholder="name@bank"
+                aria-label="Your UPI ID"
+                className={`${inputBase} h-11 w-full px-3 font-mono text-xs font-medium sm:h-12 sm:px-4 sm:text-sm`}
+              />
+              <input
+                type="text"
+                autoComplete="name"
+                {...register("upiName")}
+                placeholder="Name (optional)"
+                aria-label="Name shown in UPI apps"
+                className={`${inputBase} h-11 w-full px-3 text-xs font-medium sm:h-12 sm:px-4 sm:text-sm`}
+              />
+            </div>
+            <FieldError message={errors.upiId?.message ?? errors.upiName?.message} />
           </Field>
         </Highlight>
 
@@ -445,11 +474,6 @@ export function useSellOrder({
             <Notice key="insurer-approval" tone="info">
               {insurerApproval.join(", ")} need{insurerApproval.length === 1 ? "s" : ""} a person on their team to
               approve a trade this size before quoting.
-            </Notice>
-          )}
-          {accounts && !accounts.seller.upiConfigured && (
-            <Notice key="upi" tone="info">
-              No seller UPI ID is set on the agents (SELLER_UPI_ID), so the buyer won&apos;t see a payment QR code.
             </Notice>
           )}
         </AnimatePresence>

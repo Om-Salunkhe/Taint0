@@ -55,7 +55,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `GET /api/accounts` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed`. `Cache-Control: no-store` |
 | `GET /api/pools` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
 | `GET /api/trades` | agents `GET /trades`; `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset` |
-| `POST /api/trades` | agents `POST /trades`; 201 + `Location: /api/trades/{id}` |
+| `POST /api/trades` | agents `POST /trades`, with the seller's own UPI ID (`sellerUpiId`, required; `sellerUpiName`); 201 + `Location: /api/trades/{id}` |
 | `GET /api/trades/{id}` | agents `GET /trades/:id`; its ETag is the trade's version |
 | `POST /api/trades/{id}/actions` | `{ action, ... }` → the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; `If-Match` → 412 `TRADE_CHANGED` |
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
@@ -87,7 +87,7 @@ stays on this server. Ownership checks need user accounts first (Known gaps).
 ### The trade room
 
 One view, one card per stage, each showing only the actions `trade.actions[role]` allows: bank check → quotes and
-cover (`set_cover`, `approve_cover`, `requote`) → escrow and UPI (QR from the agents' `upiUri`; `buyer_payment`,
+cover (`set_cover`, `approve_cover`, `requote`) → escrow and UPI (QR from the agents' `upiUri`, drawn from the UPI ID the seller gave on `/new`; `buyer_payment`,
 `seller_payment` with an optional 12-digit UTR) → cover period (`report_hold`, `retry_claim`) → recovery (letter,
 `recheck_hold`, `repay`, `write_off` with the approver's name) → timeline. The sidebar lists contract transactions,
 topic links and proof/trace hashes, all as the agents return them.

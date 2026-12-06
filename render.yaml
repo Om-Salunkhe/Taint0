@@ -158,12 +158,6 @@ services:
       - key: RECOVERY_MODEL
         value: gpt-6-luna
 
-      # The buyer's payment QR code (optional)
-      - key: SELLER_UPI_ID
-        sync: false
-      - key: SELLER_UPI_NAME
-        sync: false
-
   # Labelled test bank for hold proofs (claims). Reclaim's browser opens it, so it must be public.
   - type: web
     name: taintzero-demo-bank

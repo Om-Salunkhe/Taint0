@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { TradeConfig } from "@taintzero/types";
 
+/** A UPI ID (VPA), `name@bank`: the same check the agents apply (apps/agents/src/upi.ts). */
+export const UPI_ID = /^[\w.-]+@[\w.-]+$/;
+
 /**
  * Seller: sells USDC at their own rupee price, for a cover length, at a cover level or the agent's choice. Bounds come
  * from the agents' settings (GET /config): the cover length from PolicyManager, the amounts from the agents API.
@@ -21,6 +24,8 @@ export function buildSellSchema(config: TradeConfig) {
     /** "auto": the seller's agent picks the level by its rule. */
     cover: z.union([z.literal("auto"), z.enum(config.coverLevels.map(String) as [string, ...string[]])]),
     buyerName: z.string().trim().max(120).optional(),
+    upiId: z.string().trim().min(1, "Enter your UPI ID").max(100, "At most 100 characters").regex(UPI_ID, "A UPI ID looks like name@bank"),
+    upiName: z.string().trim().max(60, "At most 60 characters").optional(),
   });
 }
 

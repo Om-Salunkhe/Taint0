@@ -85,7 +85,8 @@ const fakeBuyer = {
   },
 } as unknown as Buyer;
 const choices: [string, number][] = [];
-const fakeSeller = { setCoverChoice: (t: string, c: number) => choices.push([t, c]) } as unknown as Seller;
+const payees = new Map<string, unknown>();
+const fakeSeller = { setCoverChoice: (t: string, c: number) => choices.push([t, c]), setPayee: (t: string, p: unknown) => payees.set(t, p) } as unknown as Seller;
 const sent: { url: string; body: Record<string, unknown> }[] = [];
 const matcher = new Matcher({
   cfg, store, evidence: stub as unknown as EvidenceClient, pools, chain: contracts.chain, buyer: fakeBuyer, seller: fakeSeller, log: () => {},
@@ -107,10 +108,11 @@ assert.equal(matcher.get(l1)!.status, 'listed');
 assert.ok(sent.some((s) => s.body.kind === 'listed' && s.url === 'https://hooks.example.com/tz'), 'the buyer is told it is listed');
 
 // A seller picks the match: the trade uses the buyer's own wallet, at the buyer's price, and the buyer is told.
-const started = await matcher.startFromMatch(l1, { amountUsdc: 2, coverHours: 1, coverPct: 100 });
+const started = await matcher.startFromMatch(l1, { amountUsdc: 2, coverHours: 1, coverPct: 100, payee: { vpa: 'seller@okaxis' } });
 assert.equal(startedTrades[0].buyerWallet, ownWallet);
 assert.equal(startedTrades[0].amountInr, 200);
 assert.deepEqual(choices, [[started.tradeId, 100]]);
+assert.deepEqual(payees.get(started.tradeId), { vpa: 'seller@okaxis' }, "the buyer pays the seller's UPI ID");
 assert.equal(matcher.get(l1)!.status, 'matched');
 const told = sent.find((s) => s.body.kind === 'matched')!;
 assert.equal(told.body.url, 'https://verify.invalid/trade', "the buyer gets the trade's bank sign-in");
@@ -119,12 +121,14 @@ await assert.rejects(matcher.startFromMatch(await list(10_000), { amountUsdc: 6,
 
 // Auto-match: only buyers who paid the fee; the oldest open offer gets the best of them.
 const l3 = await list(10_100);
-const offer = await matcher.addOffer({ amountUsdc: 1, coverPct: 100, coverHours: 1 });
+const offer = await matcher.addOffer({ amountUsdc: 1, coverPct: 100, coverHours: 1, payee: { vpa: 'offer@okicici', name: 'Offer Seller' } });
+assert.ok(!JSON.stringify(matcher.offers()).includes('offer@okicici'), 'listed offers never carry the UPI ID');
 assert.equal(matcher.offer(offer.offerId)!.status, 'open', 'no paid listing yet');
 await matcher.markFeePaid(l3, { transaction: '0.0.1@1' });
 assert.equal(matcher.offer(offer.offerId)!.status, 'matched');
 assert.equal(matcher.offer(offer.offerId)!.listingId, l3);
 assert.equal(matcher.get(l3)!.tradeId, matcher.offer(offer.offerId)!.tradeId);
+assert.deepEqual(payees.get(matcher.offer(offer.offerId)!.tradeId!), { vpa: 'offer@okicici', name: 'Offer Seller' }, 'the matched trade gets the offer\'s UPI ID');
 assert.deepEqual(matcher.get(l3)!.notifications.map((n) => n.kind), ['listed', 'fee_paid', 'matched']);
 await assert.rejects(matcher.addOffer({ amountUsdc: 1, coverPct: 90, coverHours: 1 }), /cover must be one of/);
 

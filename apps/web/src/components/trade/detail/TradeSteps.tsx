@@ -353,7 +353,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
               </div>
             </div>
           ) : (
-            <p className="text-muted text-xs">The seller&apos;s UPI ID isn&apos;t set on the agents, so there is no QR code. Pay the seller as agreed.</p>
+            <p className="text-muted text-xs">This trade has no UPI ID from the seller, so there is no QR code. Pay the seller as agreed.</p>
           )}
           <p className="text-muted text-xs">Then prove the payment from your netbanking. Enter the UTR if you have it.</p>
           <UtrInput value={utr} onChange={setUtr} optional />

@@ -66,8 +66,6 @@ export interface TradeConfig {
     buyerLock: string;
     pools: Record<InsurerKey, string>;
   };
-  /** Whether the seller's UPI ID is set, so the payment QR code can be shown. */
-  sellerUpiConfigured: boolean;
   tradeLimits: { maxAmountInr: number; maxAmountUsdc: number; maxCoverHours: number };
 }
 
@@ -227,6 +225,10 @@ export interface CreateTradeInput {
   /** Leave out to let the seller's agent choose by its rule. */
   coverPct?: number;
   buyerName?: string;
+  /** Where the buyer pays: the seller's own UPI ID. Only this trade's payment QR code carries it. */
+  sellerUpiId: string;
+  /** The payee name UPI apps show. */
+  sellerUpiName?: string;
 }
 
 export interface CreateTradeResponse {

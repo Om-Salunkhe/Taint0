@@ -11,7 +11,7 @@ export const inputBase =
   "border-tint/[0.1] bg-transparent text-foreground placeholder:text-subtle focus:border-brand rounded-xl border transition-colors focus:outline-none";
 
 /** Fields the preview ticket can jump to. */
-export type JumpTarget = "amount" | "price" | "cover" | "level" | "buyer";
+export type JumpTarget = "amount" | "price" | "upi" | "cover" | "level" | "buyer";
 
 export function Field({
   label,
