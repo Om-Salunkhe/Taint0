@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Banknote,
   CloudOff,
-  CheckCircle2,
   ExternalLink,
   Landmark,
   Loader2,
@@ -16,11 +16,12 @@ import {
 import type { TradeAction, TradeConfig, TradeDetail, TradeQuote, TradeRole } from "@taintzero/types";
 import { Countdown } from "@/components/shared/Countdown";
 import { CopyField } from "@/components/shared/CopyField";
-import { QR_LOGO_SRC, QrCode } from "@/components/shared/QrCode";
 import { ToneTag } from "@/components/shared/StatusTag";
-import { bpsPct, formatInr, formatUsdc, inputBase } from "@/components/trade/create/formParts";
+import { EASE, bpsPct, formatInr, formatUsdc, inputBase } from "@/components/trade/create/formParts";
 import { SellerLetter } from "./SellerLetter";
 import { BuyerMarkPaymentStarted } from "./BuyerWalletStep";
+import { StepCard } from "./StepCard";
+import { RECOVERY_PHASE, TIMELINE_AGENTS, ago, cardState, useNow, whoName, type AgentId } from "./tradeView";
 import type { RunAction } from "./TradeRoomView";
 
 export interface StepProps {
@@ -34,30 +35,8 @@ export interface StepProps {
 
 // ---------------------------------------------------------------- building blocks
 
-function Card({
-  icon: Icon,
-  title,
-  state,
-  children,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  state?: "done" | "active" | "failed";
-  children: React.ReactNode;
-}) {
-  const border = state === "active" ? "border-brand/30" : state === "failed" ? "border-danger/30" : "border-tint/[0.08]";
-  return (
-    <section className={`bg-surface space-y-4 rounded-2xl border p-4 sm:p-6 ${border}`}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-foreground flex items-center gap-2 text-sm font-semibold sm:text-base">
-          <Icon className="text-brand-muted h-4 w-4" />
-          {title}
-        </h2>
-        {state === "done" && <CheckCircle2 className="text-success-light h-4 w-4" aria-label="Done" />}
-      </div>
-      {children}
-    </section>
-  );
+function Card(props: React.ComponentProps<typeof StepCard>) {
+  return <StepCard {...props} />;
 }
 
 function ActionButton({
@@ -162,7 +141,7 @@ export function BankCheckCard({ trade, role, actions }: StepProps) {
   const failed = trade.buyerPhase === "proof_failed";
   const done = trade.stage !== "bank_check" && !failed;
   return (
-    <Card icon={Landmark} title="Buyer's bank check" state={failed ? "failed" : done ? "done" : "active"}>
+    <Card icon={Landmark} title="Buyer's bank check" state={failed ? "failed" : done ? "done" : "active"} summary="Verified · insurers saw rounded facts only">
       <ProofStatus label="Bank check" proof={trade.bankProof} />
       {failed ? (
         <p className="text-danger-light text-xs">The buyer&apos;s bank check didn&apos;t pass, so no insurer was asked. Start a new trade to try again.</p>
@@ -194,7 +173,13 @@ export function BankCheckCard({ trade, role, actions }: StepProps) {
 function QuoteRow({ q }: { q: TradeQuote }) {
   const expired = q.expiresAt !== undefined && q.expiresAt * 1000 < Date.now();
   return (
-    <li className="space-y-2 py-3">
+    <motion.li
+      layout
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: EASE }}
+      className="space-y-2 py-3"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-foreground font-semibold">
           {q.insurerName} <span className="text-muted font-mono font-normal">· {q.ens}</span>
@@ -228,11 +213,11 @@ function QuoteRow({ q }: { q: TradeQuote }) {
           </table>
         </div>
       )}
-      <p className="text-muted text-xs">
+      <p className="text-muted line-clamp-2 text-xs" title={q.reason}>
         {q.reason}
         {q.signed && (expired ? " · offer expired" : " · signed offer")}
       </p>
-    </li>
+    </motion.li>
   );
 }
 
@@ -241,10 +226,14 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
   const d = trade.decision;
   const deciding = trade.stage === "quoting";
   const state = d?.outcome === "declined" ? "failed" : d?.outcome === "insured" ? "done" : "active";
+  const summary =
+    d?.outcome === "insured"
+      ? `Covered at ${d.coverPct}%${d.weightedFeeBps !== undefined ? ` · ${bpsPct(d.weightedFeeBps)} fee` : ""} · ${d.chosen.map((c) => c.insurerName).join(", ")}`
+      : undefined;
   const coverLevels = config?.coverLevels ?? [];
 
   return (
-    <Card icon={ShieldCheck} title="Quotes and cover" state={state}>
+    <Card icon={ShieldCheck} title="Quotes and cover" state={state} summary={summary}>
       {!trade.agentsOnline ? (
         <Unavailable what="Quotes" />
       ) : trade.quotes.length === 0 ? (
@@ -253,14 +242,20 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
         </Waiting>
       ) : (
         <ul className="divide-line-subtle divide-y">
-          {trade.quotes.map((q) => (
-            <QuoteRow key={`${q.account}-${q.sequence}`} q={q} />
-          ))}
+          <AnimatePresence initial={false}>
+            {trade.quotes.map((q) => (
+              <QuoteRow key={`${q.account}-${q.sequence}`} q={q} />
+            ))}
+          </AnimatePresence>
         </ul>
       )}
 
       {d && (
-        <div
+        <motion.div
+          layout
+          initial={{ opacity: 0, scale: 0.97, y: 6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: EASE }}
           className={`rounded-xl border p-3 text-xs ${
             d.outcome === "insured" ? "border-success/25 bg-success/[0.06]" : "border-danger/25 bg-danger/[0.06]"
           }`}
@@ -278,7 +273,7 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
             <p className="text-foreground font-semibold">No suitable cover, so your agent declined</p>
           )}
           {d.reason && <p className="text-muted mt-1">{d.reason}</p>}
-        </div>
+        </motion.div>
       )}
 
       {actions.includes("approve_cover") && (
@@ -343,7 +338,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
             : "Buying cover…";
 
   return (
-    <Card icon={Lock} title="Payment" state={paid ? "done" : closed ? "failed" : "active"}>
+    <Card icon={Lock} title="Escrow and payment" state={paid ? "done" : closed ? "failed" : "active"} summary="Paid · USDC released to the buyer">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-muted">{where}</span>
         {payBy && !paid && !closed && (
@@ -375,28 +370,11 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
       )}
 
       {role === "buyer" && actions.includes("buyer_sent") && (
-        <div className="space-y-3">
-          <h3 className="text-foreground text-lg font-semibold tabular-nums">Pay {formatInr(trade.amountInr)} by UPI</h3>
-          {trade.upiUri ? (
-            <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
-              <QrCode value={trade.upiUri} label="UPI payment QR code" size={180} logoSrc={QR_LOGO_SRC} />
-              <div className="space-y-2 text-xs">
-                <p className="text-muted">Scan with any UPI app. The amount and the trade ID are filled in.</p>
-                <a href={trade.upiUri} className="text-brand-muted hover:text-brand inline-flex items-center gap-1 font-semibold">
-                  Open in a UPI app <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-          ) : (
-            <p className="text-muted text-xs">The seller didn&apos;t add a UPI ID, so there&apos;s no QR code. Pay them as agreed.</p>
-          )}
-          <p className="text-muted text-xs">
-            Pay from the bank account you registered with: the seller&apos;s bank check matches the sender&apos;s name to it.
-          </p>
-          <ActionButton pending={pending} onClick={() => void run("The seller was told the payment is sent", { action: "buyer_sent" })}>
-            I&apos;ve sent the money
-          </ActionButton>
-        </div>
+        <p className="text-foreground-secondary text-sm">
+          Pay {formatInr(trade.amountInr)} with the UPI code{" "}
+          <span className="lg:hidden">at the top</span>
+          <span className="hidden lg:inline">on the right</span>, then tap &ldquo;I&apos;ve sent the money&rdquo;.
+        </p>
       )}
 
       {role === "buyer" && actions.includes("buyer_payment") && trade.buyerPaymentProof?.status !== "success" && (
@@ -447,7 +425,12 @@ export function CoverCard({ trade, role, actions, run, pending }: StepProps) {
   const lock = trade.chain.value?.buyerLock;
 
   return (
-    <Card icon={Banknote} title="Cover and claims" state={trade.claim ? "done" : "active"}>
+    <Card
+      icon={Banknote}
+      title="Cover and claims"
+      state={cardState(trade, 4, 5)}
+      summary={trade.claim ? `Claim paid · ${formatUsdc(trade.claim.paidUsdc)} USDC` : "Cover period ended"}
+    >
       {endsAt && (
         <div className="flex items-center justify-between text-xs">
           <span className="text-muted">{endsAt * 1000 < Date.now() ? "Cover ended" : "Cover ends"}</span>
@@ -525,10 +508,10 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
   const deadline = new Date(r.replyDeadline);
 
   return (
-    <Card icon={ScrollText} title="Recovery" state={r.phase === "repaid" ? "done" : "active"}>
+    <Card icon={ScrollText} title="Recovery" state={r.phase === "repaid" ? "done" : "active"} summary="Repaid">
       <div className="grid grid-cols-2 gap-2 text-xs">
         <span className="text-muted">Case</span>
-        <span className="text-foreground text-right first-letter:uppercase">{r.phase.replace(/_/g, " ")}</span>
+        <span className="text-foreground text-right">{RECOVERY_PHASE[r.phase]}</span>
         <span className="text-muted">Reply to the bank by</span>
         <span className="text-foreground text-right">{deadline.toLocaleDateString()}</span>
         <span className="text-muted">Re-check the hold on</span>
@@ -536,7 +519,7 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
       </div>
       <div className="text-muted flex items-center gap-2 text-xs">
         <span>Evidence pack</span>
-        <CopyField value={r.packHash} />
+        <CopyField value={r.packHash} displayValue={`${r.packHash.slice(0, 6)}…${r.packHash.slice(-4)}`} />
       </div>
       {r.letterReady && role === "seller" && <SellerLetter tradeId={trade.id} />}
       {r.rechecks.length > 0 && (
@@ -544,7 +527,7 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
           {r.rechecks.map((c) => (
             <li key={c.proofId} className="text-muted flex justify-between">
               <span>Re-check {new Date(c.startedAt).toLocaleDateString()}</span>
-              <span>{c.outcome ?? c.status}</span>
+              <span className="capitalize">{c.outcome ?? (c.status === "success" ? "checked" : c.status)}</span>
             </li>
           ))}
         </ul>
@@ -593,7 +576,22 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
 
 // ---------------------------------------------------------------- timeline
 
-export function TimelineCard({ trade }: { trade: TradeDetail }) {
+const WHO_CHIP: Record<string, string> = {
+  buyer: "bg-info/15 text-info-light",
+  seller: "bg-brand/15 text-brand-muted",
+  recovery: "bg-warning/15 text-warning-light",
+};
+
+export function TimelineCard({
+  trade,
+  filter,
+  onFilter,
+}: {
+  trade: TradeDetail;
+  filter: AgentId | null;
+  onFilter: (id: AgentId | null) => void;
+}) {
+  const now = useNow();
   if (!trade.agentsOnline) {
     return (
       <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6">
@@ -603,18 +601,65 @@ export function TimelineCard({ trade }: { trade: TradeDetail }) {
     );
   }
   if (trade.timeline.length === 0) return null;
+  const who = filter && TIMELINE_AGENTS.includes(filter) ? (filter as "buyer" | "seller" | "recovery") : null;
+  const entries = [...trade.timeline].reverse().filter((e) => !who || e.who === who);
+  const agents = TIMELINE_AGENTS.filter((a) => trade.timeline.some((e) => e.who === a)) as ("buyer" | "seller" | "recovery")[];
+
   return (
-    <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6">
-      <h2 className="text-foreground text-sm font-semibold">Activity</h2>
-      <ol className="space-y-2">
-        {[...trade.timeline].reverse().map((e, i) => (
-          <li key={`${e.at}-${i}`} className="grid grid-cols-[auto_auto_1fr] gap-x-3 text-xs">
-            <span className="text-subtle font-mono tabular-nums">{new Date(e.at).toLocaleTimeString()}</span>
-            <span className="text-brand-muted w-14 font-medium">{e.who}</span>
-            <span className="text-foreground-secondary">{e.text}</span>
-          </li>
-        ))}
+    <motion.section
+      variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE } } }}
+      className="border-tint/[0.08] bg-surface space-y-4 rounded-2xl border p-4 sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-foreground text-sm font-semibold">Activity</h2>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show activity from">
+          {[null, ...agents].map((a) => {
+            const active = (a ?? null) === who;
+            return (
+              <button
+                key={a ?? "all"}
+                type="button"
+                onClick={() => onFilter(a)}
+                aria-pressed={active}
+                className={`relative rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${active ? "text-foreground" : "text-muted hover:text-foreground"}`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="activity-filter"
+                    transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                    className="bg-tint/[0.08] absolute inset-0 rounded-full"
+                  />
+                )}
+                <span className="relative">{a ? whoName[a] : "All"}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <ol className="border-line-subtle relative space-y-3 border-l pl-4">
+        <AnimatePresence initial={false}>
+          {entries.map((e) => (
+            <motion.li
+              key={`${e.at}-${e.who}-${e.text}`}
+              layout
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: EASE }}
+              className="relative text-xs"
+            >
+              <span className="bg-tint/30 ring-surface absolute top-1.5 -left-[21px] h-2 w-2 rounded-full ring-4" />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${WHO_CHIP[e.who]}`}>{whoName[e.who]}</span>
+                <span className="text-subtle tabular-nums" title={new Date(e.at).toLocaleString()}>
+                  {ago(e.at, now)}
+                </span>
+              </div>
+              <p className="text-foreground-secondary mt-1">{e.text}</p>
+            </motion.li>
+          ))}
+        </AnimatePresence>
       </ol>
-    </section>
+    </motion.section>
   );
 }
