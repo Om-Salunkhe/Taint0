@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "@/styles/globals.css";
 import { RootProviders } from "@/components/providers/RootProviders";
 import { AppNavbar } from "@/components/layout/AppNavbar";
+import { env } from "@/env";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -16,7 +17,12 @@ const jetbrainsMono = JetBrains_Mono({
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("taintzero-theme");var m=t==="light"?"light":"dark";document.documentElement.dataset.theme=m;document.documentElement.classList.toggle("dark",m==="dark");}catch(e){}})();`;
 
+// Each route's share image is its opengraph-image.tsx (drawn in lib/og); this sets the shared fields around it.
 export const metadata: Metadata = {
+  metadataBase: new URL(env.SITE_URL),
+  applicationName: "Taint Zero",
+  openGraph: { type: "website", siteName: "Taint Zero", locale: "en_IN" },
+  twitter: { card: "summary_large_image" },
   title: {
     default: "Taint Zero | P2P Freeze Cover",
     template: "%s | Taint Zero",

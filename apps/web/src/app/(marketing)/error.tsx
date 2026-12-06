@@ -17,8 +17,8 @@ export default function MarketingError({
   return (
     <div className="flex w-full flex-1 items-center justify-center py-24">
       <ErrorState
-        title="Page Unavailable"
-        message={error.message || "Failed to load protocol landing page."}
+        title="This page didn't load"
+        message="Something broke while loading this page. Try again in a moment."
         onRetry={reset}
         className="max-w-md"
       />

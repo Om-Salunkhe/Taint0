@@ -6,8 +6,9 @@ import type { AgentsTotals } from "@taintzero/types";
 import { AnimatedNumber } from "@/components/shared/AnimatedNumber";
 
 interface AgentsHeaderProps {
-  totals: AgentsTotals;
-  contractsReady: boolean;
+  /** Left out while the insurers can't be loaded: the heading shows on its own. */
+  totals?: AgentsTotals;
+  contractsReady?: boolean;
 }
 
 export function AgentsHeader({ totals, contractsReady }: AgentsHeaderProps) {
@@ -22,24 +23,24 @@ export function AgentsHeader({ totals, contractsReady }: AgentsHeaderProps) {
     >
       <div>
         <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">
-          Insurer Console
+          Insurers
         </h1>
-        <p className="text-muted mt-1 text-sm font-light">
-          Three insurer agents, their pools on Hedera, the trades waiting for a
-          person&apos;s approval, and every quote they posted
+        <p className="text-muted mt-1 text-sm">
+          Live quotes, pools and approvals.
         </p>
-        {!contractsReady && (
+        {contractsReady === false && (
           <p className="text-warning-light mt-2 text-xs">
-            Waiting for contracts: the agents have no contract addresses set, so
-            no policy can be created yet.
+            Contracts aren&apos;t deployed yet, so no cover can be bought.
           </p>
         )}
       </div>
 
+      {totals && (
+
       <div className="border-tint/[0.08] bg-tint/[0.02] divide-tint/[0.08] grid grid-cols-2 divide-x divide-y self-start rounded-xl border sm:flex sm:divide-y-0 lg:self-auto">
         <div className="px-3.5 py-2 font-mono">
           <span className="text-muted block text-[10px] tracking-wider uppercase">
-            Pools (3)
+            In pools
           </span>
           <span className="text-foreground text-sm font-semibold tabular-nums">
             <AnimatedNumber
@@ -67,7 +68,7 @@ export function AgentsHeader({ totals, contractsReady }: AgentsHeaderProps) {
 
         <div className="px-3.5 py-2 font-mono">
           <span className="text-muted block text-[10px] tracking-wider uppercase">
-            Pending approvals
+            Awaiting approval
           </span>
           <span
             className={`text-sm font-semibold tabular-nums ${
@@ -82,7 +83,7 @@ export function AgentsHeader({ totals, contractsReady }: AgentsHeaderProps) {
 
         <div className="px-3.5 py-2 font-mono">
           <span className="text-muted block text-[10px] tracking-wider uppercase">
-            x402 paid (last 30)
+            Fraud checks paid
           </span>
           <span className="text-brand-muted text-sm font-semibold tabular-nums">
             <AnimatedNumber
@@ -94,6 +95,7 @@ export function AgentsHeader({ totals, contractsReady }: AgentsHeaderProps) {
           </span>
         </div>
       </div>
+      )}
     </motion.div>
   );
 }

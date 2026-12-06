@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { apiServer } from '../src/api.js';
+import { Seller } from '../src/seller.js';
 import { memoryStore, testConfig } from './helpers.js';
 
 type Deps = Parameters<typeof apiServer>[0];
@@ -54,6 +55,53 @@ server.close();
   const listings = (await get('/listings')) as unknown as Record<string, unknown>[];
   assert.equal(listings.length, 1);
   assert.equal(listings[0]!.buyerId, undefined, 'the buyer ID never leaves the agents');
+  srv.close();
+}
+
+// The seller's UPI ID: given per trade, served only inside that trade's payment QR code, and only while the buyer pays.
+{
+  const store = memoryStore();
+  const cfg = { ...testConfig(), apiHost: '127.0.0.1' };
+  const vpa = 'asha.k@okaxis';
+  // The real Seller methods for the UPI ID, on this store; the trade's phase is set by hand below.
+  const payees = Object.assign(Object.create(Seller.prototype), { d: { store } }) as Seller;
+  const trades = new Map<string, { tradeId: string; phase: string; request: { amountPaise: string } }>();
+  let n = 0;
+  const seller = {
+    wallet: '0xseller',
+    setPayee: payees.setPayee.bind(payees),
+    payee: payees.payee.bind(payees),
+    setCoverChoice: () => {},
+    get: (t: string) => trades.get(t),
+  };
+  const buyer = {
+    wallet: '0xbuyer',
+    startTrade: async (input: { amountInr: number; amountUsdc: number }) => ({ tradeId: `tz-u${++n}`, verificationUrl: 'https://verify.invalid', amountInr: input.amountInr, amountUsdc: input.amountUsdc, reduced: false }),
+    get: () => undefined,
+  };
+  const app = apiServer({ cfg, store, buyer, seller, recovery: { get: () => undefined } } as unknown as Deps);
+  const srv = app.listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const post = (body: unknown) => fetch(`${url}/trades`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const get = async (path: string) => (await fetch(`${url}${path}`)).text();
+
+  const sale = { amountInr: 1234.5, amountUsdc: 13, coverHours: 24 };
+  assert.equal((await post(sale)).status, 400, 'the seller must say where to be paid');
+  assert.equal((await post({ ...sale, sellerUpiId: 'not-a-upi-id' })).status, 400);
+  const { tradeId } = (await (await post({ ...sale, sellerUpiId: vpa, sellerUpiName: 'Asha K' })).json()) as { tradeId: string };
+
+  trades.set(tradeId, { tradeId, phase: 'quoting', request: { amountPaise: '123450' } });
+  assert.equal(JSON.parse(await get(`/trades/${tradeId}`)).upiUri, undefined, 'no QR code before the USDC is in escrow');
+
+  trades.set(tradeId, { tradeId, phase: 'insured', request: { amountPaise: '123450' } });
+  const shown = await get(`/trades/${tradeId}`);
+  assert.equal(JSON.parse(shown).upiUri, `upi://pay?pa=${vpa}&pn=Asha%20K&am=1234.50&cu=INR&tn=${tradeId}`);
+  assert.equal(shown.split(vpa).length, 2, 'the UPI ID is in the QR link only');
+  for (const path of ['/trades', '/accounts', '/config']) assert.ok(!(await get(path)).includes(vpa), `${path} never carries it`);
+
+  trades.set(tradeId, { tradeId, phase: 'covered', request: { amountPaise: '123450' } });
+  assert.equal(JSON.parse(await get(`/trades/${tradeId}`)).upiUri, undefined, 'gone once the payment is proven');
   srv.close();
 }
 

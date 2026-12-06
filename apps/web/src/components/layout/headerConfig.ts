@@ -8,16 +8,16 @@ export function isMarketingRoute(pathname: string): boolean {
 }
 
 export const MARKETING_NAV_LINKS: HeaderNavLink[] = [
-  { label: "New Trade", href: "/new" },
-  { label: "My Trades", href: "/trades" },
-  { label: "Pool", href: "/pool" },
+  { label: "New trade", href: "/new" },
+  { label: "Trades", href: "/trades" },
+  { label: "Pools", href: "/pool" },
   { label: "Insurers", href: "/agents" },
-  { label: "Architecture", href: "/agents/info" },
+  { label: "About the agents", href: "/agents/info" },
 ];
 
 export const APP_NAV_LINKS: HeaderNavLink[] = [
-  { label: "My Trades", href: "/trades" },
-  { label: "Pool", href: "/pool" },
+  { label: "Trades", href: "/trades" },
+  { label: "Pools", href: "/pool" },
   { label: "Insurers", href: "/agents" },
-  { label: "Architecture", href: "/agents/info" },
+  { label: "About the agents", href: "/agents/info" },
 ];

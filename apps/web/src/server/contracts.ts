@@ -10,12 +10,14 @@ import deployment from "@taintzero/contracts/deployments/hedera-testnet.json";
 import poolAbiJson from "@taintzero/contracts/deployments/abi/InsurancePool.json";
 import policyManagerAbiJson from "@taintzero/contracts/deployments/abi/PolicyManager.json";
 import buyerLockAbiJson from "@taintzero/contracts/deployments/abi/BuyerLock.json";
+import escrowAbiJson from "@taintzero/contracts/deployments/abi/Escrow.json";
 import type { InsurerKey, ReadValue } from "@taintzero/types";
 import { env } from "@/env";
 
 const POOL_ABI = poolAbiJson as Abi;
-const POLICY_MANAGER_ABI = policyManagerAbiJson as Abi;
-const BUYER_LOCK_ABI = buyerLockAbiJson as Abi;
+export const POLICY_MANAGER_ABI = policyManagerAbiJson as Abi;
+export const BUYER_LOCK_ABI = buyerLockAbiJson as Abi;
+export const ESCROW_ABI = escrowAbiJson as Abi;
 
 /** The deployment the web app reads: addresses, the USDC token and the insurers' public identities. */
 export const DEPLOYMENT = {
@@ -33,9 +35,9 @@ export const INSURER_KEYS = Object.keys(DEPLOYMENT.pools) as InsurerKey[];
 
 const client = createPublicClient({ chain: hederaTestnet, transport: http(env.HEDERA_JSON_RPC_URL, { timeout: 10_000 }) });
 
-const usdc = (raw: bigint) => Number(formatUnits(raw, DEPLOYMENT.usdc.decimals));
+export const usdc = (raw: bigint) => Number(formatUnits(raw, DEPLOYMENT.usdc.decimals));
 
-const read = <T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) =>
+export const read = <T>(address: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) =>
   client.readContract({ address, abi, functionName, args }) as Promise<T>;
 
 /** Runs a read and keeps its failure as a message, so one unreadable value doesn't hide the rest. */

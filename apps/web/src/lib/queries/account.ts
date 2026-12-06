@@ -8,7 +8,7 @@ import { getJson, poll } from "./http";
 export function useAgentAccounts() {
   return useQuery<AgentAccountsResponse>({
     queryKey: ["accounts"],
-    queryFn: () => getJson("/api/accounts", "Could not load the accounts"),
+    queryFn: () => getJson("/api/accounts", "Couldn't load your balances"),
     refetchInterval: poll(15_000),
   });
 }

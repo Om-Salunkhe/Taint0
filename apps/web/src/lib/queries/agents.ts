@@ -6,7 +6,7 @@ import { getJson, poll, putJson } from "./http";
 
 export const AGENTS_DASHBOARD_KEY = ["agents", "dashboard"] as const;
 
-export const fetchAgentsDashboard = () => getJson<AgentsDashboardResponse>("/api/agents", "Could not load the insurers");
+export const fetchAgentsDashboard = () => getJson<AgentsDashboardResponse>("/api/agents", "Couldn't load the insurers");
 
 /**
  * The insurers, pools, quotes and approvals. `live` (the insurer console) polls every 5 s; elsewhere it's background
@@ -32,7 +32,7 @@ export function useApprovalDecision() {
 
   return useMutation<InsurerApproval, Error, ApprovalDecisionInput>({
     mutationFn: ({ approvalId, decision }) =>
-      putJson(`/api/approvals/${encodeURIComponent(approvalId)}/decision`, { decision }, "Could not record the decision"),
+      putJson(`/api/approvals/${encodeURIComponent(approvalId)}/decision`, { decision }, "Couldn't save your decision"),
     // The decision changes the queue and makes the insurer quote again: refresh the dashboard.
     onSettled: () => void queryClient.invalidateQueries({ queryKey: AGENTS_DASHBOARD_KEY }),
   });

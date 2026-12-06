@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   Banknote,
+  CloudOff,
   CheckCircle2,
   ExternalLink,
   Landmark,
@@ -16,7 +17,7 @@ import type { TradeAction, TradeConfig, TradeDetail, TradeQuote, TradeRole } fro
 import { Countdown } from "@/components/shared/Countdown";
 import { CopyField } from "@/components/shared/CopyField";
 import { QR_LOGO_SRC, QrCode } from "@/components/shared/QrCode";
-import { StatusTag } from "@/components/shared/StatusTag";
+import { ToneTag } from "@/components/shared/StatusTag";
 import { bpsPct, formatInr, formatUsdc, inputBase } from "@/components/trade/create/formParts";
 import { SellerLetter } from "./SellerLetter";
 import type { RunAction } from "./TradeRoomView";
@@ -97,10 +98,16 @@ function ProofStatus({ label, proof }: { label: string; proof?: { url: string; s
     <div className="flex items-center justify-between gap-3 text-xs">
       <span className="text-muted">{label}</span>
       <span className="flex items-center gap-2">
-        <StatusTag status={done ? "Verified" : proof.status === "failed" ? "Rejected" : "Pending Approval"} />
-        {!done && (
+        {done ? (
+          <ToneTag tone="success">Verified</ToneTag>
+        ) : proof.status === "failed" ? (
+          <ToneTag tone="danger">Failed</ToneTag>
+        ) : (
+          <ToneTag tone="warning">In progress</ToneTag>
+        )}
+        {!done && proof.status !== "failed" && (
           <a href={proof.url} target="_blank" rel="noopener noreferrer" className="text-brand-muted hover:text-brand inline-flex items-center gap-1">
-            Open <ExternalLink className="h-3 w-3" />
+            Continue <ExternalLink className="h-3 w-3" />
           </a>
         )}
       </span>
@@ -113,6 +120,16 @@ function Waiting({ children }: { children: React.ReactNode }) {
     <p className="text-muted flex items-center gap-2 text-xs">
       <Loader2 className="h-3.5 w-3.5 animate-spin" />
       <span>{children}</span>
+    </p>
+  );
+}
+
+/** One muted line where a part only the agents know would be, while they're down. */
+function Unavailable({ what }: { what: string }) {
+  return (
+    <p className="text-muted flex items-center gap-2 text-xs">
+      <CloudOff className="h-3.5 w-3.5 shrink-0" />
+      <span>{what} unavailable while the agents are offline.</span>
     </p>
   );
 }
@@ -133,7 +150,7 @@ function UtrInput({ value, onChange, optional }: { value: string; onChange: (v: 
         aria-label="UPI reference number"
         className={`${inputBase} h-10 w-full px-3 font-mono text-sm tabular-nums`}
       />
-      {bad && <p className="text-danger-light text-xs">The UTR has 12 digits.</p>}
+      {bad && <p className="text-danger-light text-xs">A UTR is 12 digits.</p>}
     </div>
   );
 }
@@ -145,16 +162,15 @@ export function BankCheckCard({ trade, role, actions }: StepProps) {
   const done = trade.stage !== "bank_check" && !failed;
   return (
     <Card icon={Landmark} title="Buyer's bank check" state={failed ? "failed" : done ? "done" : "active"}>
-      <ProofStatus label="Bank proof (Reclaim, pass_sbi)" proof={trade.bankProof} />
+      <ProofStatus label="Bank check" proof={trade.bankProof} />
       {failed ? (
-        <p className="text-danger-light text-xs">The buyer&apos;s bank check did not pass, so no insurer was asked. Open a new trade.</p>
+        <p className="text-danger-light text-xs">The buyer&apos;s bank check didn&apos;t pass, so no insurer was asked. Start a new trade to try again.</p>
       ) : done ? (
-        <p className="text-muted text-xs">Checked and posted to the requests topic: only hashes and rounded numbers left the evidence service.</p>
+        <p className="text-muted text-xs">Passed. Insurers saw only rounded facts, never the balance or account number.</p>
       ) : actions.includes("open_bank_proof") && trade.bankProof ? (
         <div className="space-y-2">
           <p className="text-foreground-secondary text-sm">
-            Sign in to your netbanking on the Reclaim page. It proves facts about your account to the insurers without showing
-            your balance or account number.
+            Sign in to your netbanking to verify your account. Your balance and account number stay private.
           </p>
           <a
             href={trade.bankProof.url}
@@ -162,11 +178,11 @@ export function BankCheckCard({ trade, role, actions }: StepProps) {
             rel="noopener noreferrer"
             className="bg-brand text-on-brand hover:bg-brand-hover inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold"
           >
-            Open the bank check <ExternalLink className="h-3.5 w-3.5" />
+            Verify my bank <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       ) : (
-        <Waiting>Waiting for the buyer to finish the bank check.</Waiting>
+        <Waiting>Waiting for the buyer to verify their bank.</Waiting>
       )}
     </Card>
   );
@@ -183,8 +199,8 @@ function QuoteRow({ q }: { q: TradeQuote }) {
           {q.insurerName} <span className="text-muted font-mono font-normal">· {q.ens}</span>
         </span>
         <span className="flex items-center gap-2">
-          <span className="text-muted">group {q.group}</span>
-          <StatusTag status={q.decision === "quote" ? "Quote" : "Decline"} />
+          <span className="text-muted">Group {q.group}</span>
+          {q.decision === "quote" ? <ToneTag tone="success">Offered</ToneTag> : <ToneTag tone="danger">Declined</ToneTag>}
         </span>
       </div>
       {q.offers.length > 0 && (
@@ -194,8 +210,8 @@ function QuoteRow({ q }: { q: TradeQuote }) {
               <tr>
                 <th className="py-1 pr-3 font-medium">Cover</th>
                 <th className="py-1 pr-3 font-medium">Fee</th>
-                <th className="py-1 pr-3 font-medium">Share</th>
-                <th className="py-1 font-medium">Buyer lock</th>
+                <th className="py-1 pr-3 font-medium">Max share</th>
+                <th className="py-1 font-medium">Held from buyer</th>
               </tr>
             </thead>
             <tbody className="text-foreground">
@@ -213,7 +229,7 @@ function QuoteRow({ q }: { q: TradeQuote }) {
       )}
       <p className="text-muted text-xs">
         {q.reason}
-        {q.signed && (expired ? " · signature expired" : " · signed")}
+        {q.signed && (expired ? " · offer expired" : " · signed offer")}
       </p>
     </li>
   );
@@ -227,11 +243,12 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
   const coverLevels = config?.coverLevels ?? [];
 
   return (
-    <Card icon={ShieldCheck} title="Insurers' quotes and your cover" state={state}>
-      {trade.quotes.length === 0 ? (
+    <Card icon={ShieldCheck} title="Quotes and cover" state={state}>
+      {!trade.agentsOnline ? (
+        <Unavailable what="Quotes" />
+      ) : trade.quotes.length === 0 ? (
         <Waiting>
-          Waiting for Sentinel, Vanguard and Alpha to quote
-          {config ? ` (they have ${config.quoteWindowSeconds} seconds)` : ""}.
+          Waiting for insurers to quote{config ? ` (up to ${config.quoteWindowSeconds} seconds)` : ""}.
         </Waiting>
       ) : (
         <ul className="divide-line-subtle divide-y">
@@ -250,23 +267,23 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
           {d.outcome === "insured" ? (
             <>
               <p className="text-foreground font-semibold">
-                Insured at {d.coverPct}% for {d.weightedFeeBps !== undefined ? bpsPct(d.weightedFeeBps) : "—"} of the trade
+                Covered at {d.coverPct}%{d.weightedFeeBps !== undefined ? ` for a ${bpsPct(d.weightedFeeBps)} fee` : ""}
               </p>
               <p className="text-muted mt-1">
                 {d.chosen.map((c) => `${c.insurerName} ${bpsPct(c.shareBps)} at ${bpsPct(c.feeBps)}`).join(" · ")}
               </p>
             </>
           ) : (
-            <p className="text-foreground font-semibold">Your agent declined: no cover it could take</p>
+            <p className="text-foreground font-semibold">No suitable cover, so your agent declined</p>
           )}
-          <p className="text-muted mt-1">{d.reason}</p>
+          {d.reason && <p className="text-muted mt-1">{d.reason}</p>}
         </div>
       )}
 
       {actions.includes("approve_cover") && (
         <div className="space-y-2">
           <p className="text-foreground-secondary text-sm">
-            This trade is above your approval size. Approve and your agent takes the cheapest valid offers and locks the USDC.
+            This trade is above your approval limit. Approve to buy the cheapest valid cover and lock the USDC.
           </p>
           <ActionButton pending={pending} onClick={() => void run("Cover approved", { action: "approve_cover" })}>
             Approve cover
@@ -277,7 +294,7 @@ export function QuotesCard({ trade, actions, run, pending, config }: StepProps) 
       {actions.includes("set_cover") && coverLevels.length > 0 && (
         <div className="space-y-2">
           <p className="text-muted text-xs">
-            {deciding ? "Choose the cover level before your agent decides:" : "Choose a cover level, then ask your agent to decide again with the quotes still valid:"}
+            {deciding ? "Pick a cover level before your agent decides." : "Pick a cover level, then ask your agent to decide again while the quotes are valid."}
           </p>
           <div className="flex flex-wrap gap-2">
             {coverLevels.map((l) => (
@@ -311,21 +328,32 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
   const closed = ["refunded", "expired", "cancelled"].includes(trade.sellerPhase ?? "");
   const payBy = trade.decision.payBy;
   const utrOk = utr === "" || UTR.test(utr);
+  const escrow = trade.chain.value?.escrow;
+  // Where the USDC is: the Escrow contract's own status when it can be read.
+  const where =
+    escrow?.status === "released"
+      ? `${formatUsdc(escrow.amountUsdc)} USDC released to the buyer`
+      : escrow?.status === "refunded" || escrow?.status === "expired"
+        ? `${formatUsdc(escrow.amountUsdc)} USDC returned to the seller`
+        : trade.escrowLocked
+          ? `${formatUsdc(escrow?.amountUsdc ?? trade.amountUsdc)} USDC held in escrow`
+          : trade.policyCreated
+            ? "Cover bought. Locking the USDC…"
+            : "Buying cover…";
 
   return (
-    <Card icon={Lock} title="Escrow and UPI payment" state={paid ? "done" : closed ? "failed" : "active"}>
+    <Card icon={Lock} title="Payment" state={paid ? "done" : closed ? "failed" : "active"}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-muted">
-          {trade.escrowLocked ? `${formatUsdc(trade.amountUsdc)} USDC locked in Escrow` : trade.policyCreated ? "Policy created; locking the USDC…" : "Creating the policy…"}
-        </span>
+        <span className="text-muted">{where}</span>
         {payBy && !paid && !closed && (
           <span className="text-foreground font-mono">
-            Pay by <Countdown targetTimestamp={payBy * 1000} />
+            Pay within <Countdown targetTimestamp={payBy * 1000} />
           </span>
         )}
       </div>
 
-      <ProofStatus label="Buyer's payment proof" proof={trade.buyerPaymentProof} />
+      {!trade.agentsOnline && !paid && !closed && <Unavailable what="Payment proofs and the UPI QR code" />}
+      <ProofStatus label="Buyer's payment" proof={trade.buyerPaymentProof} />
       <ProofStatus label="Seller's bank check" proof={trade.sellerPaymentProof} />
 
       {trade.buyerSentAt && !paid && !closed && (
@@ -334,18 +362,14 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
         </p>
       )}
 
-      {paid && (
-        <p className="text-success-light text-xs">
-          The seller&apos;s bank showed the payment from the buyer: Escrow released the USDC to the buyer.
-        </p>
-      )}
+      {paid && <p className="text-success-light text-xs">Payment confirmed in the seller&apos;s bank. The USDC was released to the buyer.</p>}
       {closed && (
         <p className="text-muted text-xs">
           {trade.sellerPhase === "refunded"
-            ? "The payment proofs didn't match and the buyer refunded: the USDC and the fees went back to the seller."
+            ? "The payments didn't match, so the USDC and fees went back to the seller."
             : trade.sellerPhase === "expired"
-              ? "No payment match before the deadline: the USDC and the fees went back to the seller."
-              : "The policy was cancelled and the fees returned."}
+              ? "No payment was confirmed in time, so the USDC and fees went back to the seller."
+              : "Cover was cancelled and the fees refunded."}
         </p>
       )}
 
@@ -363,7 +387,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
               </div>
             </div>
           ) : (
-            <p className="text-muted text-xs">The seller&apos;s UPI ID isn&apos;t set on the agents, so there is no QR code. Pay the seller as agreed.</p>
+            <p className="text-muted text-xs">The seller didn&apos;t add a UPI ID, so there&apos;s no QR code. Pay them as agreed.</p>
           )}
           <p className="text-muted text-xs">
             Pay from the bank account you registered with: the seller&apos;s bank check matches the sender&apos;s name to it.
@@ -381,7 +405,7 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
           <ActionButton
             pending={pending}
             disabled={!utrOk}
-            onClick={() => void run("Payment proof started", { action: "buyer_payment", utr: utr || undefined })}
+            onClick={() => void run("Payment check started", { action: "buyer_payment", utr: utr || undefined })}
           >
             Prove my payment
           </ActionButton>
@@ -391,9 +415,8 @@ export function PaymentCard({ trade, role, actions, run, pending }: StepProps) {
       {role === "seller" && actions.includes("seller_payment") && (
         <div className="space-y-2">
           <p className="text-foreground-secondary text-sm">
-            When {formatInr(trade.amountInr)} reaches your bank account, check it. Reclaim reads your newest transactions
-            and the payment counts only if the amount matches and the sender&apos;s name is the buyer&apos;s registered bank
-            account. Then Escrow releases the USDC.
+            Once {formatInr(trade.amountInr)} reaches your account, check it from your netbanking. It counts only if the
+            amount matches and the sender&apos;s name matches the buyer&apos;s registered bank account. Then the USDC is released.
           </p>
           <UtrInput value={utr} onChange={setUtr} optional />
           <ActionButton
@@ -416,25 +439,35 @@ export function CoverCard({ trade, role, actions, run, pending }: StepProps) {
   const phases = ["paid", "hold_proving", "hold_proven", "claimed", "repaid"];
   if (!phases.includes(trade.sellerPhase ?? "")) return null;
   const endsAt = trade.decision?.endsAt;
+  const lock = trade.chain.value?.buyerLock;
 
   return (
-    <Card icon={Banknote} title="Cover period and claim" state={trade.claim ? "done" : "active"}>
+    <Card icon={Banknote} title="Cover and claims" state={trade.claim ? "done" : "active"}>
       {endsAt && (
         <div className="flex items-center justify-between text-xs">
-          <span className="text-muted">Cover ends</span>
+          <span className="text-muted">{endsAt * 1000 < Date.now() ? "Cover ended" : "Cover ends"}</span>
           <span className="text-foreground font-mono">{new Date(endsAt * 1000).toLocaleString()}</span>
         </div>
       )}
-      <ProofStatus label="Hold proof (Demo Bank, hold_demo)" proof={trade.holdProof} />
+      {lock && lock.lockedUsdc + lock.heldUsdc > 0 && (
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-muted">Held from the buyer</span>
+          <span className="text-foreground font-mono tabular-nums">{formatUsdc(lock.lockedUsdc + lock.heldUsdc)} USDC</span>
+        </div>
+      )}
+      {!trade.agentsOnline && <Unavailable what={trade.claim ? "Recovery details" : "Reporting a bank hold"} />}
+      <ProofStatus label="Bank hold" proof={trade.holdProof} />
       {trade.utrLast4 && <p className="text-muted text-xs">UPI reference ending {trade.utrLast4}</p>}
 
       {trade.claim && (
         <div className="border-success/25 bg-success/[0.06] space-y-1 rounded-xl border p-3 text-xs">
           <p className="text-foreground font-semibold">Claim paid: {formatUsdc(trade.claim.paidUsdc)} USDC</p>
+          {trade.claim.link && (
           <a href={trade.claim.link} target="_blank" rel="noopener noreferrer" className="text-brand-muted hover:text-brand inline-flex items-center gap-1">
-            PolicyManager.claim on HashScan <ExternalLink className="h-3 w-3" />
+            View on HashScan <ExternalLink className="h-3 w-3" />
           </a>
-          <p className="text-muted">The payout is a debt: you repay it if the bank releases the money.</p>
+          )}
+          <p className="text-muted">If your bank releases the money later, you pay this back.</p>
         </div>
       )}
       {trade.repaid && (
@@ -448,29 +481,29 @@ export function CoverCard({ trade, role, actions, run, pending }: StepProps) {
       {role === "seller" && actions.includes("report_hold") && (
         <div className="space-y-2">
           <p className="text-foreground-secondary text-sm">
-            Did your bank hold money because of this payment? Prove the hold for this trade&apos;s UPI reference and the pools pay
-            the smaller of the amount held and your cover.
+            Did your bank freeze money because of this payment? Prove the hold with the payment&apos;s UTR and the insurers pay
+            up to your cover.
           </p>
           <UtrInput value={utr} onChange={setUtr} />
           <ActionButton
             tone="danger"
             pending={pending}
             disabled={!UTR.test(utr)}
-            onClick={() => void run("Hold proof started", { action: "report_hold", utr })}
+            onClick={() => void run("Hold check started", { action: "report_hold", utr })}
           >
             Report a bank hold
           </ActionButton>
         </div>
       )}
-      {trade.sellerPhase === "hold_proving" && <Waiting>Waiting for the hold proof.</Waiting>}
+      {trade.sellerPhase === "hold_proving" && <Waiting>Checking the bank hold…</Waiting>}
       {role === "seller" && actions.includes("retry_claim") && (
         <div className="space-y-2">
           <p className="text-warning-light flex items-start gap-2 text-xs">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            The hold is proven but the claim isn&apos;t paid yet. The timeline says why.
+            The hold is confirmed but the payout hasn&apos;t gone through. The activity log below says why.
           </p>
-          <ActionButton pending={pending} onClick={() => void run("Claim sent", { action: "retry_claim" })}>
-            Claim again
+          <ActionButton pending={pending} onClick={() => void run("Payout requested", { action: "retry_claim" })}>
+            Retry payout
           </ActionButton>
         </div>
       )}
@@ -490,11 +523,11 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
     <Card icon={ScrollText} title="Recovery" state={r.phase === "repaid" ? "done" : "active"}>
       <div className="grid grid-cols-2 gap-2 text-xs">
         <span className="text-muted">Case</span>
-        <span className="text-foreground text-right">{r.phase.replace(/_/g, " ")}</span>
+        <span className="text-foreground text-right first-letter:uppercase">{r.phase.replace(/_/g, " ")}</span>
         <span className="text-muted">Reply to the bank by</span>
         <span className="text-foreground text-right">{deadline.toLocaleDateString()}</span>
         <span className="text-muted">Re-check the hold on</span>
-        <span className="text-foreground text-right">{r.reminders.join(", ") || "—"}</span>
+        <span className="text-foreground text-right">{r.reminders.join(", ") || "None scheduled"}</span>
       </div>
       <div className="text-muted flex items-center gap-2 text-xs">
         <span>Evidence pack</span>
@@ -530,13 +563,13 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
       {actions.includes("write_off") && role === "seller" && (
         <div className="border-tint/[0.08] space-y-2 rounded-xl border p-3">
           <p className="text-muted text-xs">
-            For the team: if the money went back to a scam victim, approve a write-off. The recovery agent proposes it on
-            PolicyManager and the contract owner confirms it there.
+            Team only: if the money was returned to a fraud victim, approve a write-off. The contract owner then confirms
+            it.
           </p>
           <input
             value={approvedBy}
             onChange={(e) => setApprovedBy(e.target.value)}
-            placeholder="Your name (team member approving)"
+            placeholder="Your name"
             className={`${inputBase} h-10 w-full px-3 text-sm`}
           />
           <ActionButton
@@ -556,10 +589,18 @@ export function RecoveryCard({ trade, role, actions, run, pending }: StepProps) 
 // ---------------------------------------------------------------- timeline
 
 export function TimelineCard({ trade }: { trade: TradeDetail }) {
+  if (!trade.agentsOnline) {
+    return (
+      <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6">
+        <h2 className="text-foreground text-sm font-semibold">Activity</h2>
+        <Unavailable what="Activity" />
+      </section>
+    );
+  }
   if (trade.timeline.length === 0) return null;
   return (
     <section className="border-tint/[0.08] bg-surface space-y-3 rounded-2xl border p-4 sm:p-6">
-      <h2 className="text-foreground text-sm font-semibold">What the agents did</h2>
+      <h2 className="text-foreground text-sm font-semibold">Activity</h2>
       <ol className="space-y-2">
         {[...trade.timeline].reverse().map((e, i) => (
           <li key={`${e.at}-${i}`} className="grid grid-cols-[auto_auto_1fr] gap-x-3 text-xs">

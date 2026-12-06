@@ -1,5 +1,6 @@
 import type { InsurerTerms, TradeConfig } from "@taintzero/types";
-import { agentsFetch } from "@/server/agents";
+import { AgentsApiError, agentsFetch } from "@/server/agents";
+import { bundledAgentsConfig } from "@/server/offlineConfig";
 import { ok, route } from "@/server/api";
 import { memo, TTL } from "@/server/memo";
 import { DEPLOYMENT, poolOnChain, policyRules, settle } from "@/server/contracts";
@@ -7,15 +8,30 @@ import { DEPLOYMENT, poolOnChain, policyRules, settle } from "@/server/contracts
 export const dynamic = "force-dynamic";
 
 /** What the agents serve from config/agents.json (agents API `GET /config`). */
-type AgentsConfig = Omit<TradeConfig, "coverDuration" | "claimGraceHours" | "contracts" | "insurers"> & {
+type AgentsConfig = Omit<TradeConfig, "coverDuration" | "claimGraceHours" | "contracts" | "insurers" | "agentsOnline"> & {
   durationBaseDays: number;
   insurers: Omit<InsurerTerms, "pool">[];
 };
 
-/** The order form's settings: the agents' settings from GET /config, the contracts' rules read from the chain. */
+/** The agents' settings, or, when the agents are down, the settings file they run from (marked offline). */
+async function agentsConfig(): Promise<{ config: AgentsConfig; online: boolean; error?: string }> {
+  try {
+    return { config: await memo("agents-config", TTL.agentsConfig, () => agentsFetch<AgentsConfig>("/config")), online: true };
+  } catch (err) {
+    // Only an outage falls back; a real answer (a 4xx about this request) is passed on as it is.
+    if (!(err instanceof AgentsApiError) || (err.status < 500 && err.status !== 401 && err.status !== 403)) throw err;
+    return { config: bundledAgentsConfig(), online: false, error: err.message };
+  }
+}
+
+/**
+ * The order form's settings: the agents' settings from GET /config, the contracts' rules read from the chain. With
+ * the agents down it still answers, from their settings file, with `agentsOnline: false`, so the form stays usable as
+ * a preview and only submitting is blocked.
+ */
 export const GET = route(async (request) => {
-  const [agents, rules, pools] = await Promise.all([
-    memo("agents-config", TTL.agentsConfig, () => agentsFetch<AgentsConfig>("/config")),
+  const [{ config: agents, online, error }, rules, pools] = await Promise.all([
+    agentsConfig(),
     settle(policyRules()),
     Promise.all(Object.keys(DEPLOYMENT.pools).map(async (k) => [k, await settle(poolOnChain(k as InsurerTerms["key"]))] as const)),
   ]);
@@ -39,7 +55,9 @@ export const GET = route(async (request) => {
       buyerLock: DEPLOYMENT.buyerLock,
       pools: DEPLOYMENT.pools,
     },
+    agentsOnline: online,
+    ...(error ? { agentsError: error } : {}),
   };
-  // Settings change only on a redeploy: the browser may reuse them for a minute.
-  return ok(request, body, { maxAge: 60 });
+  // Settings change only on a redeploy: the browser may reuse them for a minute. An offline answer must not be reused.
+  return ok(request, body, online ? { maxAge: 60 } : "revalidate");
 });

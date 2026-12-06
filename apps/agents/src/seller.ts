@@ -27,6 +27,7 @@ import { encode, shortReason, type DecisionMsg, type EvidenceMsg, type QuoteMsg,
 import { payoutMicro } from './pricing.js';
 import { quoteDomain, quoteSigner, type QuoteStatement } from './quote.js';
 import type { Store } from './store.js';
+import type { Payee } from './upi.js';
 
 type Publish = (topicId: string, json: string) => Promise<{ sequence: number; transactionId: string }>;
 const message = (err: unknown) => (err as Error).message;
@@ -191,6 +192,18 @@ export class Seller {
 
   coverChoice(tradeId: string): number | undefined {
     return this.d.store.workflow<{ coverPct: number }>('choice', tradeId)?.coverPct;
+  }
+
+  /**
+   * Where the buyer pays for a trade: the UPI ID the seller gave when opening it. Kept apart from the seller workflow,
+   * so GET /trades never carries it; only the payment QR code (upiUri) does, while the buyer has to pay.
+   */
+  setPayee(tradeId: string, payee: Payee) {
+    this.d.store.saveWorkflow('payee', tradeId, payee);
+  }
+
+  payee(tradeId: string): Payee | undefined {
+    return this.d.store.workflow<Payee>('payee', tradeId);
   }
 
   onRequest(req: RequestMsg, meta: Pick<Meta, 'consensusTs'>) {

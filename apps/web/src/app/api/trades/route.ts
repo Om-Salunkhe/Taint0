@@ -1,7 +1,10 @@
 import { z } from "zod";
 import type { CreateTradeResponse, TradeStage, TradeSummary } from "@taintzero/types";
-import { toTradeSummaries, type RawTradesList } from "@/lib/adapters/trades";
-import { agentsFetch } from "@/server/agents";
+import { chainOnlySummary, toTradeSummaries, withChainStatus, type RawTradesList } from "@/lib/adapters/trades";
+import { chainTradeSummary, policyStatuses, tradeKey } from "@/server/chainTrades";
+import { settle } from "@/server/contracts";
+import { UPI_ID } from "@/lib/schemas/trade";
+import { AgentsApiError, agentsFetch } from "@/server/agents";
 import { forgetLive } from "@/server/memo";
 import { Paging, created, idempotent, page, parseBody, parseQuery, route, sortBy, sortParam } from "@/server/api";
 
@@ -40,14 +43,54 @@ const sortKey = {
   amountInr: (t: TradeSummary) => t.amountInr,
 };
 
-/** The trades the buyer's and seller's agents know. Filter by stage, who acts next or ID; sort; page. */
+/** The most trades listed from the contracts alone, while the agents are down. */
+const CHAIN_ONLY_MAX = 100;
+
+/**
+ * The trades: the agents' list (the only one with trades not yet insured), each row checked against the contracts'
+ * events (`syncing`). With the agents down, the trades that have a policy, from the contracts alone, and
+ * `X-Agents-Online: false`.
+ */
+async function listTrades(): Promise<{ trades: TradeSummary[]; agentsOnline: boolean }> {
+  const [agents, statuses] = await Promise.all([
+    agentsFetch<RawTradesList>("/trades").then(
+      (raw) => ({ ok: true as const, raw }),
+      (err: unknown) => ({ ok: false as const, err }),
+    ),
+    settle(policyStatuses()),
+  ]);
+  if (agents.ok) {
+    const rows = toTradeSummaries(agents.raw);
+    const s = statuses.value;
+    // Without the contracts' events nothing is compared; the rows stand as the agents give them.
+    if (!s) return { trades: rows.map(({ sellerPhase: _, ...t }) => t), agentsOnline: true };
+    return { trades: withChainStatus(rows, (id) => s.get(tradeKey(id).toLowerCase())), agentsOnline: true };
+  }
+  const down = agents.err instanceof AgentsApiError && (agents.err.status >= 500 || agents.err.status === 401 || agents.err.status === 403);
+  if (!down || !statuses.value) throw agents.err;
+  const onChain = [...statuses.value.values()]
+    .filter((x): x is typeof x & { tradeId: string } => Boolean(x.tradeId))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, CHAIN_ONLY_MAX);
+  const rows = await Promise.all(
+    onChain.map(async ({ tradeId, at }) => {
+      const c = await settle(chainTradeSummary(tradeId));
+      return c.value?.policy ? chainOnlySummary(tradeId, c.value, at) : null;
+    }),
+  );
+  return { trades: rows.filter((r): r is TradeSummary => r !== null), agentsOnline: false };
+}
+
 export const GET = route(async (request) => {
   const q = parseQuery(request, ListQuery);
-  let trades = toTradeSummaries(await agentsFetch<RawTradesList>("/trades"));
+  const { trades: all, agentsOnline } = await listTrades();
+  let trades = all;
   if (q.stage) trades = trades.filter((t) => q.stage!.includes(t.stage));
   if (q.waitingOn) trades = trades.filter((t) => t.waitingOn === q.waitingOn);
   if (q.q) trades = trades.filter((t) => t.id.toLowerCase().includes(q.q!.toLowerCase()));
-  return page(request, sortBy(trades, sortKey[q.sort.field], q.sort.desc), q.limit, q.offset);
+  return page(request, sortBy(trades, sortKey[q.sort.field], q.sort.desc), q.limit, q.offset, {
+    "X-Agents-Online": String(agentsOnline),
+  });
 });
 
 // The agents API checks the bounds again (apps/agents/src/api.ts, StartTrade); these stop obvious mistakes early.
@@ -57,6 +100,12 @@ const CreateTrade = z.object({
   coverHours: z.number({ required_error: "coverHours is required" }).positive("coverHours must be above 0"),
   coverPct: z.number().int().positive().optional(),
   buyerName: z.string().trim().min(1).max(120).optional(),
+  sellerUpiId: z
+    .string({ required_error: "sellerUpiId is required" })
+    .trim()
+    .max(100)
+    .regex(UPI_ID, "sellerUpiId must be a UPI ID like name@bank"),
+  sellerUpiName: z.string().trim().min(1).max(60).optional(),
 });
 
 /**

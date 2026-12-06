@@ -1,0 +1,81 @@
+# Deploys the backend (agents, evidence, Demo Bank) to the server when a `deploy-*` tag is pushed.
+# Branch pushes deploy nothing.
+#
+#   git tag deploy-v1 && git push origin deploy-v1
+#
+# The tagged commit must be on master. It logs in over SSH and runs deploy/update.sh <commit>, which pulls, installs
+# and restarts all three services. The Actions tab also has "Run workflow", which deploys the latest master.
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   SERVER_HOST     the server's public IP
+#   SERVER_USER     the Linux user that owns ~/Taint0
+#   SERVER_SSH_KEY  the private deploy key (its public half is in that user's ~/.ssh/authorized_keys)
+
+name: Deploy to server
+
+on:
+  push:
+    tags: ['deploy-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick the commit
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --quiet origin master
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            sha=$(git rev-parse origin/master)
+          else
+            sha=$(git rev-list -n 1 "$TAG")
+            if ! git merge-base --is-ancestor "$sha" origin/master; then
+              echo "::error::$TAG points at $sha, which is not on master. Merge first, then tag master."
+              exit 1
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying $(git log -1 --format='%h %s' "$sha")"
+
+      - name: Deploy over SSH
+        env:
+          HOST: ${{ secrets.SERVER_HOST }}
+          USER_NAME: ${{ secrets.SERVER_USER }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          for v in HOST USER_NAME KEY; do
+            [ -n "${!v}" ] || { echo "::error::Secret for $v is not set"; exit 1; }
+          done
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$USER_NAME@$HOST" "bash ~/Taint0/deploy/update.sh $SHA"
+
+      - name: Check health
+        env:
+          HOST: ${{ secrets.SERVER_HOST }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          USER_NAME: ${{ secrets.SERVER_USER }}
+        run: |
+          sleep 15
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$USER_NAME@$HOST" '
+            for p in 4000 4100 4200; do
+              curl -fsS "http://127.0.0.1:$p/health" >/dev/null && echo "port $p ok" || { echo "port $p DOWN"; fail=1; }
+            done
+            exit ${fail:-0}'

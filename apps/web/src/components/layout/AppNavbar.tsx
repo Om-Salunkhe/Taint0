@@ -223,7 +223,7 @@ export function AppNavbar() {
                     transition={{ duration: 0.35, ease: SMOOTH_EASE }}
                     className="flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <span>New Trade</span>
+                    <span>New trade</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </motion.span>
                 ) : (
@@ -236,7 +236,7 @@ export function AppNavbar() {
                     className="flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>New Trade</span>
+                    <span>New trade</span>
                   </motion.span>
                 )}
               </AnimatePresence>

@@ -20,7 +20,7 @@ import type { AgentAccountsResponse, AgentsDashboardResponse, TradeConfig } from
 import { useCreateTrade } from "@/lib/queries/trades";
 import { useMatches, useTradeWithBuyer } from "@/lib/queries/listings";
 import { getModelColor, getModelKey } from "@/lib/agents/models";
-import { buildSellSchema, saleInr, type SellFormValues } from "@/lib/schemas/trade";
+import { UPI_ID, buildSellSchema, saleInr, type SellFormValues } from "@/lib/schemas/trade";
 import {
   EASE,
   Field,
@@ -55,11 +55,14 @@ export function useSellOrder({
   accounts: accountsQuery,
   agents: agentsQuery,
   highlight,
+  offline,
 }: {
   config: TradeConfig;
   accounts: Loaded<AgentAccountsResponse>;
   agents: Loaded<AgentsDashboardResponse>;
   highlight: JumpTarget | null;
+  /** The agents are down: balances and insurer capacity can't be read, and the page says so once, at the top. */
+  offline: boolean;
 }): OrderSpec {
   const router = useRouter();
   const createTrade = useCreateTrade();
@@ -90,6 +93,8 @@ export function useSellOrder({
   const coverPct = auto ? config.seller.preferredCoverPct : Number(values.cover);
 
   const inr = saleInr(amountUsdc, priceInr);
+  // The QR code is drawn from the UPI ID once it is well formed.
+  const upiReady = !errors.upiId && UPI_ID.test(values.upiId?.trim() ?? "");
   const maxFee = (amountUsdc * config.seller.maxFeeBps) / 10_000;
   const [lockMinBps, lockMaxBps] = useMemo(() => {
     const locks = Object.values(config.lockBpsByGroup);
@@ -101,9 +106,10 @@ export function useSellOrder({
 
   const accounts = accountsQuery.data;
   const agents = agentsQuery.data;
-  // Only an error with nothing to show counts; a failed refresh keeps the last data.
-  const accountsFailed = !accounts && accountsQuery.error !== null;
-  const agentsFailed = !agents && agentsQuery.error !== null;
+  // Only an error with nothing to show counts; a failed refresh keeps the last data. Offline, the page banner already
+  // says why, so these show as unavailable without their own error boxes.
+  const accountsFailed = !accounts && (offline || accountsQuery.error !== null);
+  const agentsFailed = !agents && (offline || agentsQuery.error !== null);
 
   // The room each insurer has left, as the agents compute it: its stop line of the pool, less what it has promised,
   // capped by the pool contract's per-share limit.
@@ -132,11 +138,13 @@ export function useSellOrder({
         coverHours: v.coverHours,
         coverPct: v.cover === "auto" ? undefined : Number(v.cover),
         buyerName: v.buyerName || undefined,
+        sellerUpiId: v.upiId,
+        sellerUpiName: v.upiName || undefined,
       });
       if (created.reduced) {
-        toast.success(`Trade opened for ${formatUsdc(created.amountUsdc)} USDC: cut so the fees fit your balance`);
+        toast.success(`Trade opened for ${formatUsdc(created.amountUsdc)} USDC, reduced so the fees fit your balance`);
       } else {
-        toast.success("Trade opened: the buyer's bank check is next");
+        toast.success("Trade opened. Next, the buyer verifies their bank.");
       }
       router.push(`/trades/${created.tradeId}`);
     } catch (err) {
@@ -152,7 +160,7 @@ export function useSellOrder({
       label: "Cover period",
       target: "cover",
       swapKey: `h-${coverHours}`,
-      value: coverHours ? hoursLabel(coverHours) : <span className="text-foreground-secondary text-xs">Pick a length</span>,
+      value: coverHours ? hoursLabel(coverHours) : <span className="text-foreground-secondary text-xs">Choose a length</span>,
     },
     {
       key: "level",
@@ -162,7 +170,7 @@ export function useSellOrder({
       swapKey: `l-${values.cover}`,
       value: (
         <>
-          <span>{auto ? "Agent picks" : `${coverPct}%`}</span>
+          <span>{auto ? "Auto" : `${coverPct}%`}</span>
           <span className="bg-tint/[0.08] text-foreground-muted rounded px-1.5 py-0.5 font-mono text-[11px] font-normal">
             {formatUsdc(coverNeeded)} USDC
           </span>
@@ -208,14 +216,12 @@ export function useSellOrder({
       key: "upi",
       icon: <QrCode className="h-4 w-4" />,
       label: "Buyer pays you",
-      target: "price",
-      swapKey: `upi-${accounts ? accounts.seller.upiConfigured : accountsFailed ? "err" : "loading"}`,
-      value: accountsFailed ? (
-        <span className="text-danger-light text-xs">Account not loaded</span>
-      ) : !accounts ? null : accounts.seller.upiConfigured ? (
+      target: "upi",
+      swapKey: `upi-${upiReady}`,
+      value: upiReady ? (
         <span className="font-mono text-xs tabular-nums">{formatInr(inr)} · UPI QR</span>
       ) : (
-        <span className="text-warning-light text-xs">No UPI ID set</span>
+        <span className="text-foreground-secondary text-xs">Add your UPI ID</span>
       ),
     },
     {
@@ -228,7 +234,7 @@ export function useSellOrder({
     {
       key: "lock",
       icon: <PiggyBank className="h-4 w-4" />,
-      label: "Kept back from the buyer",
+      label: "Held from the buyer",
       swapKey: "lock",
       value: (
         <span className="font-mono text-xs tabular-nums">
@@ -239,14 +245,14 @@ export function useSellOrder({
     {
       key: "room",
       icon: <Gauge className="h-4 w-4" />,
-      label: "Insurer room now",
+      label: "Insurer capacity",
       swapKey: agentsFailed ? "err" : room === undefined ? "loading" : "room",
       value: agentsFailed ? (
-        <span className="text-danger-light text-xs">Insurers not loaded</span>
+        <span className="text-foreground-secondary text-xs">Unavailable</span>
       ) : room === undefined ? null : room > 0 ? (
         <LiveValue>{formatUsdc(room)} USDC</LiveValue>
       ) : (
-        <span className="text-warning-light text-xs">Full</span>
+        <span className="text-warning-light text-xs">None left</span>
       ),
     },
   ];
@@ -272,12 +278,12 @@ export function useSellOrder({
             <div className="text-muted mt-1.5 flex items-center justify-between text-xs">
               <span className="font-mono tabular-nums">
                 {accountsFailed ? (
-                  <span className="text-danger-light">Balance not loaded</span>
+                  <span>Balance unavailable</span>
                 ) : balance === undefined ? (
                   <span className="bg-tint/[0.08] inline-block h-3 w-28 animate-pulse rounded align-middle" />
                 ) : balance === null ? (
                   <span className="text-warning-light" title={balanceError}>
-                    Balance unreadable{balanceError ? `: ${balanceError}` : ""}
+                    Balance unavailable
                   </span>
                 ) : (
                   `Balance ${formatUsdc(balance)} USDC`
@@ -290,7 +296,7 @@ export function useSellOrder({
         </Highlight>
 
         <Highlight id="price" active={highlight === "price"}>
-          <Field label="Your price" hint="Rupees the buyer pays per USDC">
+          <Field label="Your price" hint="₹ the buyer pays per USDC">
             <div className={`${inputBase} focus-within:border-brand flex items-center gap-2 px-3 py-2.5 sm:px-4`}>
               <span className="text-muted font-semibold">₹</span>
               <input
@@ -308,8 +314,35 @@ export function useSellOrder({
           </Field>
         </Highlight>
 
+        <Highlight id="upi" active={highlight === "upi"}>
+          <Field label="Your UPI ID" hint="The buyer pays you here">
+            <div className="grid gap-2 sm:grid-cols-[3fr_2fr]">
+              <input
+                type="text"
+                inputMode="email"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                {...register("upiId")}
+                placeholder="name@bank"
+                aria-label="Your UPI ID"
+                className={`${inputBase} h-11 w-full px-3 font-mono text-xs font-medium sm:h-12 sm:px-4 sm:text-sm`}
+              />
+              <input
+                type="text"
+                autoComplete="name"
+                {...register("upiName")}
+                placeholder="Name (optional)"
+                aria-label="Name shown in UPI apps"
+                className={`${inputBase} h-11 w-full px-3 text-xs font-medium sm:h-12 sm:px-4 sm:text-sm`}
+              />
+            </div>
+            <FieldError message={errors.upiId?.message ?? errors.upiName?.message} />
+          </Field>
+        </Highlight>
+
         <Highlight id="cover" active={highlight === "cover"}>
-          <Field label="Cover period" hint={`Fees grow past ${config.coverDuration.baseDays} days`}>
+          <Field label="Cover period" hint={`Costs more beyond ${config.coverDuration.baseDays} days`}>
             {presets.length > 0 ? (
               <Segmented
                 ariaLabel="Cover period"
@@ -319,21 +352,21 @@ export function useSellOrder({
                 options={presets.map((h) => ({ value: String(h), label: hoursLabel(h) }))}
               />
             ) : (
-              <p className="text-muted text-xs">Cover lengths are not available yet: the contracts could not be read.</p>
+              <p className="text-muted text-xs">Cover lengths couldn&apos;t be read from the contracts. Try again in a minute.</p>
             )}
             <FieldError message={errors.coverHours?.message} />
           </Field>
         </Highlight>
 
         <Highlight id="level" active={highlight === "level"}>
-          <Field label="Cover level" hint="Share of the trade a proven hold pays">
+          <Field label="Cover level" hint="How much of the trade is covered">
             <Segmented
               ariaLabel="Cover level"
               layoutId="cover-level"
               value={values.cover ?? "auto"}
               onChange={(c) => setValue("cover", c, CHANGE)}
               options={[
-                { value: "auto", label: "Agent picks" },
+                { value: "auto", label: "Auto" },
                 ...config.coverLevels.map((l) => ({ value: String(l), label: `${l}%` })),
               ]}
             />
@@ -347,15 +380,15 @@ export function useSellOrder({
                 className="text-muted mt-2 text-xs leading-relaxed"
               >
                 {auto
-                  ? `Your agent takes the cheapest full ${config.seller.preferredCoverPct}% cover, moves up to ${config.seller.upgradeCoverPct}% when that costs at most ${bpsPct(config.seller.upgradeMaxExtraBps)} more, and falls back to ${config.seller.fallbackCoverPct}% only when nothing else is fully covered.`
-                  : `Only ${values.cover}% cover will do: if the insurers can't fill it, your agent declines the trade.`}
+                  ? `Your agent aims for ${config.seller.preferredCoverPct}%, goes to ${config.seller.upgradeCoverPct}% if it costs at most ${bpsPct(config.seller.upgradeMaxExtraBps)} more, and settles for ${config.seller.fallbackCoverPct}% only if nothing else is available.`
+                  : `Exactly ${values.cover}%. If the insurers can't cover it, the trade is declined.`}
               </motion.p>
             </AnimatePresence>
           </Field>
         </Highlight>
 
         <Highlight id="buyer" active={highlight === "buyer"}>
-          <Field label="Buyer's name (optional)" hint="Matched against the bank account in the bank check">
+          <Field label="Buyer's name" hint="Optional · checked against their bank">
             <input
               type="text"
               {...register("buyerName")}
@@ -380,9 +413,9 @@ export function useSellOrder({
       isValid,
       isPending: createTrade.isPending,
       idleLabel: "Open protected trade",
-      incompleteLabel: "Complete the order details",
-      pendingLabel: "Starting the buyer's bank check…",
-      note: "Nothing is charged until your agent accepts a quote and locks the USDC.",
+      incompleteLabel: "Fill in the order to continue",
+      pendingLabel: "Opening trade…",
+      note: "You're only charged once your agent accepts a quote.",
       error: createTrade.error?.message ?? null,
     },
     ticket: {
@@ -398,16 +431,16 @@ export function useSellOrder({
     aside: (
       <div className="space-y-4">
       <div className="space-y-2">
-        {accountsFailed && (
+        {accountsFailed && !offline && (
           <InlineError
-            message={`Couldn't load your account, so the balance and debt checks are skipped: ${accountsQuery.error?.message}`}
+            message={`Couldn't load your balance, so it isn't checked here. ${accountsQuery.error?.message ?? ""}`}
             onRetry={accountsQuery.retry}
             busy={accountsQuery.busy}
           />
         )}
-        {agentsFailed && (
+        {agentsFailed && !offline && (
           <InlineError
-            message={`Couldn't load the insurers, so their room for this cover is unknown: ${agentsQuery.error?.message}`}
+            message={`Couldn't load the insurers, so their capacity isn't shown. ${agentsQuery.error?.message ?? ""}`}
             onRetry={agentsQuery.retry}
             busy={agentsQuery.busy}
           />
@@ -415,47 +448,40 @@ export function useSellOrder({
         <AnimatePresence initial={false}>
           {!config.contractsReady && (
             <Notice key="contracts" tone="warning">
-              The agents have no contract addresses: they can quote, but no policy or escrow can be created.
+              The contracts aren&apos;t deployed yet, so trades can&apos;t be opened.
             </Notice>
           )}
           {debt != null && debt > 0 && (
             <Notice key="debt" tone="warning">
-              Your account owes {formatUsdc(debt)} USDC from a paid claim. PolicyManager refuses new cover until it is
-              repaid.
+              You owe {formatUsdc(debt)} USDC from a past claim. Repay it before buying new cover.
             </Notice>
           )}
           {balance != null && amountUsdc > 0 && balance < amountUsdc + maxFee && (
             <Notice key="balance" tone="warning">
-              Your account holds {formatUsdc(balance)} USDC. Your agent will cut the sale so the USDC and the fees fit.
+              Your balance is {formatUsdc(balance)} USDC. Your agent will reduce the sale so the USDC and fees fit.
             </Notice>
           )}
           {room !== undefined && amountUsdc > 0 && room < coverNeeded && (
             <Notice key="room" tone="warning">
-              The insurers can take about {formatUsdc(room)} USDC more cover right now, less than the{" "}
-              {formatUsdc(coverNeeded)} USDC this needs: expect a partial fill or a decline.
+              Insurers can cover about {formatUsdc(room)} USDC more right now, and this needs{" "}
+              {formatUsdc(coverNeeded)} USDC. Expect partial cover or a decline.
             </Notice>
           )}
           {inr > config.seller.approvalAboveInr && (
             <Notice key="approval" tone="info">
-              Above {formatInr(config.seller.approvalAboveInr)}, you approve the cover yourself before your agent buys
-              it.
+              Above {formatInr(config.seller.approvalAboveInr)}, you approve the cover before your agent buys it.
             </Notice>
           )}
           {insurerApproval.length > 0 && (
             <Notice key="insurer-approval" tone="info">
-              {insurerApproval.join(", ")} need{insurerApproval.length === 1 ? "s" : ""} a person on their team to
-              approve a trade this size before quoting.
-            </Notice>
-          )}
-          {accounts && !accounts.seller.upiConfigured && (
-            <Notice key="upi" tone="info">
-              No seller UPI ID is set on the agents (SELLER_UPI_ID), so the buyer won&apos;t see a payment QR code.
+              {insurerApproval.join(", ")} need{insurerApproval.length === 1 ? "s" : ""} a team member&apos;s approval
+              at this size, so quotes may take longer.
             </Notice>
           )}
         </AnimatePresence>
       </div>
 
-      <MatchedBuyers amountUsdc={amountUsdc} coverPct={coverPct} coverHours={coverHours} pickedCover={auto ? undefined : coverPct} />
+      {!offline && <MatchedBuyers amountUsdc={amountUsdc} coverPct={coverPct} coverHours={coverHours} pickedCover={auto ? undefined : coverPct} />}
       </div>
     ),
   };
@@ -499,7 +525,7 @@ function MatchedBuyers({
           transition={{ duration: 0.35, ease: EASE }}
           className="border-tint/[0.08] bg-surface space-y-2 rounded-2xl border p-4 sm:p-5"
         >
-          <h2 className="text-foreground text-xs font-semibold">Buyers listed for this sale</h2>
+          <h2 className="text-foreground text-xs font-semibold">Matching buyers</h2>
           {isLoading ? (
             <ul className="space-y-2 py-1">
               {[0, 1].map((i) => (
@@ -512,7 +538,7 @@ function MatchedBuyers({
           ) : isError && !data ? (
             <InlineError message={error.message} onRetry={() => void refetch()} busy={isFetching} />
           ) : !data?.length ? (
-            <p className="text-muted text-xs">No verified buyer listing fits this sale right now.</p>
+            <p className="text-muted text-xs">No verified buyer fits this sale yet.</p>
           ) : (
             <ul className="divide-line-subtle divide-y text-xs">
               {data.map((m, i) => (
@@ -558,8 +584,7 @@ function MatchedBuyers({
             </ul>
           )}
           <p className="text-muted text-[11px]">
-            From the matching agent. Each listed buyer proved their bank account; the premiums are each insurer&apos;s
-            formula rate, not a quote: the insurers quote the trade live once you pick a buyer.
+            Every buyer here passed a bank check. Fees are estimates, not quotes: the insurers quote live once you pick a buyer.
           </p>
         </motion.section>
       )}

@@ -24,7 +24,8 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 - **Components never fetch.** They call a hook in `src/lib/queries/`; hooks call only this app's `/api/*` routes.
 - **Route handlers are the backend-for-frontend.** Only they hold `AGENTS_API_TOKEN` and talk to the agents or the
   chain. `src/server/*` must never be imported by a client component.
-- **Each fact comes from its owner** (root AGENTS.md table):
+- **Each fact comes from its owner** (root AGENTS.md table). A trade is the one thing with two owners: the agents run
+  its workflow and the contracts hold its money, so its routes read both and take each field from its owner:
   - agents API: trades, quotes, decisions, phases, listings, matches, approvals, scorecards, fees earned, claims paid,
     and the settings in `config/agents.json` (`GET /config`);
   - contracts, read in `src/server/contracts.ts`: pool balance and promised cover (`getPoolMetrics`), pool caps and
@@ -41,22 +42,22 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 
 | Page | View | Hooks | API route → source |
 | --- | --- | --- | --- |
-| `/` | `components/marketing/*` | `useAgentsDashboard`, `useMarketOverview` (one shared cache entry) | `GET /api/agents` → agents `GET /agents` |
+| `/` | `components/marketing/*` | none: the landing page is static and never calls the backend | Insurer names and settings are read from `apps/agents/config/agents.json` at build time (`lib/marketing/landing.ts`) |
 | `/new` | `trade/create/CreateTradeView` (`useSellOrder`, `useBuyListing`) | `useTradeConfig`, `useCreateTrade`, `useAgentAccounts`, `useAgentsDashboard`, `useMatches` (debounced), `useCreateListing`, `useListings` | `/api/trade-config`, `POST /api/trades`, `/api/accounts`, `/api/agents`, `/api/matches`, `/api/listings` |
 | `/trades` | `trade/TradesHubView` (+ `ListingsPanel`) | `useTradesList`, `useAgentAccounts`, `useListings` | `GET /api/trades`, `/api/accounts`, `/api/listings` |
 | `/trades/[id]` | `trade/detail/TradeRoomView` (`TradeSteps`, `TradeSidebar`) | `useTradeDetail` (polls 3 s while busy), `useTradeAction`, `useTradeConfig` | `GET /api/trades/{id}`, `POST /api/trades/{id}/actions` |
 | `/agents` | `market/AgentsArenaView` | `useAgentsDashboard({ live: true })` (5 s), `useApprovalDecision` | `GET /api/agents`, `PUT /api/approvals/{id}/decision` |
-| `/agents/info` | `market/AgentInfoView` | `useAgentsDashboard`, `useTradeConfig` | `/api/agents`, `/api/trade-config` |
+| `/agents/info` | `market/AgentInfoView` (the three insurers only) | none: static copy, never calls the backend | Insurer settings written into the view from `apps/agents/config/agents.json`; update both together |
 | `/pool` | `pool/PoolView` | `usePoolOverview` | `GET /api/pools` |
 
 | API route | Composes |
 | --- | --- |
-| `GET /api/trade-config` | agents `GET /config` (cached 60 s) + PolicyManager `min/maxCoverDuration`, `claimGrace` (cached 5 min) + each pool's `limits()` + deployment addresses |
+| `GET /api/trade-config` | agents `GET /config` (cached 60 s) + PolicyManager `min/maxCoverDuration`, `claimGrace` (cached 5 min) + each pool's `limits()` + deployment addresses. **Works with the agents down**: falls back to the bundled `agents.json` (`src/server/offlineConfig.ts`) with `agentsOnline: false`, so `/new` previews but can't submit |
 | `GET /api/accounts` | agents `GET /accounts` (IDs, EVM addresses) + mirror-node USDC balances + `debtOf` + `buyerOwed`. `Cache-Control: no-store` |
 | `GET /api/pools` | pool contracts (`getPoolMetrics`, `limits`) + agents `GET /agents` for names, fees and claims. **Works with the agents down**: agent-only numbers are `null` |
-| `GET /api/trades` | agents `GET /trades`; `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset` |
-| `POST /api/trades` | agents `POST /trades`; 201 + `Location: /api/trades/{id}` |
-| `GET /api/trades/{id}` | agents `GET /trades/:id`; its ETag is the trade's version |
+| `GET /api/trades` | agents `GET /trades`, each row checked against the contracts' events (`syncing`, the USDC Escrow locked); `stage`, `waitingOn`, `q`, `sort`, `limit`, `offset`. **Works with the agents down**: the trades with a policy, from the contracts alone, and `X-Agents-Online: false` |
+| `POST /api/trades` | agents `POST /trades`, with the seller's own UPI ID (`sellerUpiId`, required; `sellerUpiName`); 201 + `Location: /api/trades/{id}` |
+| `GET /api/trades/{id}` | agents `GET /trades/:id` and the contracts at once (`src/server/trades.ts`): the money facts (amounts, cover, fees, shares, escrow, buyer lock, claim, transactions) come from PolicyManager, Escrow and BuyerLock (`src/server/chainTrades.ts`), the workflow from the agents; `syncing` when they disagree. **Works with the agents down** once the trade has a policy (`agentsOnline: false`). Its ETag is the trade's version |
 | `POST /api/trades/{id}/actions` | `{ action, ... }` → the matching agents route (`cover`, `seller-approve`, `requote`, `buyer-payment`, `seller-payment`, `hold`, `claim`, `repay`, `recovery/:id/recheck`, `recovery/:id/write-off`). Returns `{ trade, verificationUrl? }`; `If-Match` → 412 `TRADE_CHANGED` |
 | `GET /api/listings`, `GET /api/listings/{id}`, `POST /api/listings` | agents `/listings`; `status`, `sort`, paging; POST is 201 + `Location` |
 | `GET /api/matches` | agents `/matches` (already ranked) |
@@ -87,7 +88,7 @@ stays on this server. Ownership checks need user accounts first (Known gaps).
 ### The trade room
 
 One view, one card per stage, each showing only the actions `trade.actions[role]` allows: bank check → quotes and
-cover (`set_cover`, `approve_cover`, `requote`) → escrow and UPI (QR from the agents' `upiUri`; `buyer_payment`,
+cover (`set_cover`, `approve_cover`, `requote`) → escrow and UPI (QR from the agents' `upiUri`, drawn from the UPI ID the seller gave on `/new`; `buyer_payment`,
 `seller_payment` with an optional 12-digit UTR) → cover period (`report_hold`, `retry_claim`) → recovery (letter,
 `recheck_hold`, `repay`, `write_off` with the approver's name) → timeline. The sidebar lists contract transactions,
 topic links and proof/trace hashes, all as the agents return them.
@@ -108,9 +109,10 @@ position card show the look, the motion and the data states every page should ha
 - **Cards** are `rounded-2xl border border-tint/[0.08] bg-surface p-4 sm:p-6`; hero cards like the ticket use
   `rounded-3xl`. Numbers use `tabular-nums` (and `font-mono` for amounts and IDs), so they don't jiggle as they change.
 - **Reuse before you build.** `@taintzero/ui` has `Skeleton`, `ErrorState`, `EmptyState`, `SelectModal`, `toast`;
-  `components/shared` has `QueryErrors` (`RefreshError`, `InlineError`), `StatusTag`, `HelpDrawer`, `CopyField`;
+  `components/shared` has `QueryErrors` (`RefreshError`, `InlineError`, `OfflineBanner`), `StatusTag`, `HelpDrawer`, `CopyField`;
   `trade/create/formParts.tsx` has `Field`, `Segmented`, `Highlight`, `AutoHeight`, `Notice`, `PositionCard`.
-- **Mobile first.** Every layout works at 360 px. Two columns become tabs (see `OrderLayout`), not a squeezed grid.
+- **Mobile first.** Every layout works at 360 px. Two columns become one column in reading order (see `OrderLayout`:
+  form, ticket, summary with the submit button, then notes), not tabs and not a squeezed grid.
 
 ### Motion (framer-motion)
 
@@ -144,8 +146,10 @@ Motion explains a change; it never decorates for its own sake.
   works"). Never put a paragraph in a card.
 - Buttons say what happens: "Open protected trade", "List me as a buyer". Not "Submit" or "Continue".
 - Statuses are tags (`StatusTag`, `ToneTag`), not sentences. Numbers carry units: `12.50 USDC`, `₹1,187`, `7 days`.
-- Error text says what failed and what to do, in one sentence: "Couldn't load your account: The agents service is not
-  available right now." Never show a stack trace, an HTTP code alone, or "Something went wrong".
+- Error text says what failed and what to do, in one sentence: "Couldn't load your balances. The agents service is
+  starting up or briefly down. Try again in a minute." Never show a stack trace, an error code, an HTTP status, or
+  "Something went wrong". Server-side, `messageFor()` in `src/server/agents.ts` turns every agents error into such a
+  sentence; the client (`lib/queries/http.ts`) does the same for answers without Problem Details.
 
 ### Data states
 
@@ -157,6 +161,7 @@ Every view that loads data handles all of these. Review a PR against this list:
 | Loaded, empty | `EmptyState` or one muted line saying what will appear here |
 | Failed, nothing to show | `ErrorState` (whole page) or `InlineError` (one panel) with the server's message and a Retry button |
 | Failed refresh, old data on screen | Keep the data. Add `RefreshError` above it with the time it was loaded and Retry. **Never replace a working page with an error because a poll failed**: `if (!data) error; else render + banner` |
+| A service is down (`isServiceDown(err)`) | Keep the page: its heading, its form, the last data. One `OfflineBanner` at the top says so; only what needs that service is disabled (submit buttons, trade steps via `<fieldset disabled>`, approvals). Panels that depend on it say so in one muted line, not a red box each |
 | A value the server couldn't read | `ReadValue` with `value: null` shows "unreadable" and its `error`. Never fall back to 0 |
 | Submitting | The button shows a spinner and a "…ing" label and is disabled. The rest of the form stays as it was |
 | Submit failed | A toast for the heads-up **and** an `InlineError` under the button that stays until the next try |
@@ -178,12 +183,28 @@ Every view that loads data handles all of these. Review a PR against this list:
   `If-Match` (`lastEtag`). After a write, invalidate exactly the queries it changed.
 - Mutations never retry on their own (`QueryProvider`); the user decides, with the error in front of them.
 
+### Share images (Open Graph)
+
+Every page has an `opengraph-image.tsx` beside it. The cards are drawn in code (`src/lib/og/ticket.tsx`: logo, icons
+and the ticket are SVG shapes rendered by `next/og`, styled after `OrderTicket`); there are no image files. What each
+card says is in `src/lib/og/cards.ts`.
+
+- Static pages (`/`, `/new`, `/trades`, `/agents`, `/agents/info`) are rendered once at build, from
+  `apps/agents/config/agents.json` like the landing page.
+- `/pool` reads `loadPoolOverview()` (`src/server/pools.ts`, shared with `GET /api/pools`) and `/trades/[id]` reads
+  `loadTrade()` when the link is fetched. Each waits at most 4 s (`liveOrNull`), then falls back to a static card.
+  The trade card shows amounts, stage, cover and insurers only: never a buyer name, UPI ID or UTR.
+- Titles and descriptions go through `pageMeta()` (`src/lib/og/meta.ts`), which fills the Open Graph and Twitter tags.
+  Absolute image URLs use `SITE_URL` (default `https://taint0.vercel.app`).
+- The bundled font (Noto Sans, Latin) has one weight and no ₹ glyph, so rupee amounts read "INR".
+
 ## Configuration
 
 `src/env.js` (server, zod-validated) and `.env.example`:
 
 - `AGENTS_API_URL` (default `http://127.0.0.1:4200`), `AGENTS_API_TOKEN` (needed when the agents API is not local).
 - `HEDERA_JSON_RPC_URL` (default `https://testnet.hashio.io/api`), `HEDERA_MIRROR_URL` (default testnet mirror).
+- `SITE_URL` (optional, default `https://taint0.vercel.app`): this app's public URL, for absolute share-image links.
 - `NEXT_PUBLIC_PROJECT_ID` (Reown) is the only public variable.
 
 Contract addresses and ABIs come from `@taintzero/contracts/deployments` (`hedera-testnet.json`, `abi/*.json`), the
@@ -200,10 +221,10 @@ The backend wins each of these.
 | One buyer, one seller | The agents hold one buyer and one seller key; there is no per-user account. The role toggle only changes the view |
 | Pool per-trade cap vs agents' limit | Pools' `maxPerTrade` is 100 USDC on-chain while `perTradeLimitInr` in `agents.json` is ₹2–3 L; bigger trades are refused by the contract. The form shows both |
 | Buyer-lock forfeit | BuyerLock is deployed (v3) and the quotes carry `lockBps`, but the recovery agent never calls `openReview`/`proposeForfeit`, so the forfeit path can't run yet |
-| Policy state on-chain | The trade room shows policy state from the agents' workflow; it doesn't read `PolicyManager.getPolicy` itself |
 | Write-off confirmation | The UI approves a write-off (agents propose it on PolicyManager); the contract owner confirms it outside the app |
 | No sign-in, no ownership checks | Nobody logs in: the agents act for one buyer and one seller. `/api` limits writes to same-origin and rate-limits them, but anyone who can open the app can act. Per-user auth needs accounts in the agents first |
 | In-memory API state | Idempotency keys, rate limits and the read cache live in one server process: they reset on restart and aren't shared across instances. A shared store (e.g. Redis) is needed before running more than one |
+| Offline order-form settings | With the agents down, `/api/trade-config` serves the `agents.json` the app was built with. `tradeLimits` there mirror the request bounds hard-coded in `apps/agents/src/api.ts`; they only shape the preview, since nothing can be submitted offline. Move them into `agents.json` to give them one owner |
 | Agents and evidence APIs | Only this app's `/api` follows the conventions above. The agents API (`apps/agents`) and evidence API (`apps/evidence`) keep their own error shape and verb-style paths (`/trades/:id/seller-approve`) |
 
 ## Rules for changing this app
@@ -230,7 +251,10 @@ cd apps/web && node_modules/.bin/tsc --noEmit   # TS 5; not the root tsc (TS 7)
 bun run build:web                               # must pass before a push
 ```
 
-Without the agents running, `/pool` still shows live pool balances and caps; trade pages show "not available".
+Without the agents running, `/pool` still shows live pool balances and caps; `/new` still renders the form and preview
+with submitting disabled; `/trades` and `/trades/[id]` show every trade that has a policy from the contracts, with
+the agents' parts (proofs, quotes, activity, actions) marked unavailable; the other pages keep their layout with an
+"Agents are offline" banner.
 
 To exercise the full trade flow offline, run the agents' real `apiServer`, `Buyer`, `Seller`, `Recovery` and `Matcher`
 on an in-memory store with the test helpers in `apps/agents/test/helpers.ts` (`evidenceStub`-style proofs signed by

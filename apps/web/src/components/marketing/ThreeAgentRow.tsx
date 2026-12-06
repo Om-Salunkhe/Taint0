@@ -2,26 +2,21 @@
 
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import type { InsurerView } from "@taintzero/types";
 import { getInsurer3DModel } from "@/lib/agents/models";
-import { useAgentsDashboard } from "@/lib/queries/agents";
-import { Skeleton } from "@taintzero/ui";
-import { InlineError } from "@/components/shared/QueryErrors";
+import { LANDING_INSURERS, type LandingInsurer } from "@/lib/marketing/landing";
 
-/** One line on how an insurer prices, from its served settings. */
-function summary(i: InsurerView): string {
-  const s = i.settings;
-  const groups = s.groups.join(", ");
+/** One line on how an insurer prices, from its settings in apps/agents/config/agents.json. */
+function summary(s: LandingInsurer): string {
+  const groups = s.groupKeys.join(", ");
   const data =
     s.fraudCheck === "sell" ? "It sells its own fraud check to the others." : s.fraudCheck === "buy" ? "It buys a fraud check over x402 when no salary is shown." : "It uses no outside data.";
-  return `A ${i.style} insurer: covers risk groups ${groups}, lets its model move a price ±${s.bandPct}%, and stops quoting at ${s.stopLinePct}% pool use. ${data}`;
+  return `A ${s.style} insurer: covers risk groups ${groups}, lets its model move a price ±${s.bandPct}%, and stops quoting at ${s.stopLinePct}% pool use. ${data}`;
 }
 
 export function ThreeAgentRow() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
-  const { data, isLoading, isError, error, refetch, isFetching } = useAgentsDashboard();
-  const insurers = data?.insurers ?? [];
+  const insurers = LANDING_INSURERS;
 
   useEffect(() => {
     setIsMounted(true);
@@ -52,23 +47,7 @@ export function ThreeAgentRow() {
           </p>
         </motion.div>
 
-        {!data && isError && (
-          <InlineError
-            className="mx-auto mt-12 max-w-xl"
-            message={`The insurers' live settings couldn't be loaded: ${error.message}`}
-            onRetry={() => void refetch()}
-            busy={isFetching}
-          />
-        )}
         <div className="mt-20 grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-8">
-          {isLoading &&
-            [0, 1, 2].map((i) => (
-              <div key={i} className="flex flex-col">
-                <Skeleton className="h-64 w-full rounded-2xl" />
-                <Skeleton className="mt-4 h-5 w-40 rounded" />
-                <Skeleton className="mt-2 h-10 w-full rounded" />
-              </div>
-            ))}
           {insurers.map((dept, index) => {
             const isSelected = selectedAgent === dept.ens;
             const { Component: AgentComponent, color } = getInsurer3DModel(

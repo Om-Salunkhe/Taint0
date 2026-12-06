@@ -15,6 +15,7 @@ import { classify, excessLoss, pdStart, startingRateBps } from './pricing.js';
 import { buyerStanding } from './review.js';
 import type { Seller } from './seller.js';
 import type { Store } from './store.js';
+import type { Payee } from './upi.js';
 
 export interface Notification {
   at: string;
@@ -134,7 +135,7 @@ export class Matcher {
       pools: Pools;
       chain: Pick<Chain, 'reviewOf'>;
       buyer: Pick<Buyer, 'startTrade' | 'startTradeFromProof'>;
-      seller: Pick<Seller, 'setCoverChoice' | 'wallet'>;
+      seller: Pick<Seller, 'setCoverChoice' | 'setPayee' | 'wallet'>;
       log: (line: string) => void;
       /** Sends a notification; defaults to fetch. Replaced only in tests. */
       post?: (url: string, body: unknown) => Promise<{ ok: boolean }>;
@@ -306,7 +307,7 @@ export class Matcher {
    * Starts a trade with a listed buyer: the buyer's agent asks for a bank proof bound to this trade, the buyer's own
    * wallet and the seller, and the buyer is told where to sign in. The insurers then quote as for any trade.
    */
-  async startFromMatch(listingId: string, sale: { amountUsdc: number; coverHours: number; coverPct?: number }) {
+  async startFromMatch(listingId: string, sale: { amountUsdc: number; coverHours: number; coverPct?: number; payee?: Payee }) {
     const l = this.get(listingId);
     if (!l) throw new Error('unknown listing');
     if (l.status !== 'listed') throw new Error(`listing is ${l.status}`);
@@ -329,6 +330,7 @@ export class Matcher {
       throw err;
     }
     if (sale.coverPct) this.d.seller.setCoverChoice(started.tradeId, sale.coverPct);
+    if (sale.payee) this.d.seller.setPayee(started.tradeId, sale.payee);
     await this.notify(
       { ...l, status: 'matched', tradeId: started.tradeId },
       {
@@ -343,10 +345,12 @@ export class Matcher {
   }
 
   /** A seller puts USDC on offer; the agent matches it with a buyer who paid the matching fee. */
-  async addOffer(input: { amountUsdc: number; coverPct: number; coverHours: number }) {
+  async addOffer({ payee, ...input }: { amountUsdc: number; coverPct: number; coverHours: number; payee?: Payee }) {
     const tiers = this.d.cfg.pricing.coverTiers;
     if (!tiers.includes(input.coverPct)) throw new Error(`cover must be one of ${tiers.join(', ')}%`);
     const o: Offer = { offerId: `off-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`, ...input, status: 'open', createdAt: new Date().toISOString() };
+    // The seller's UPI ID stays out of the offer, which GET /offers lists; the matched trade gets it.
+    if (payee) this.d.store.saveWorkflow('offer-payee', o.offerId, payee);
     this.saveOffer(o);
     await this.autoMatch();
     return this.offer(o.offerId)!;
@@ -372,7 +376,7 @@ export class Matcher {
         const [best] = await this.matches({ amountUsdc: o.amountUsdc, coverPct: o.coverPct, coverSeconds: Math.round(o.coverHours * 3600) }, undefined, (l) => !!l.autoMatch);
         if (!best) continue;
         try {
-          const started = await this.startFromMatch(best.listingId, o);
+          const started = await this.startFromMatch(best.listingId, { ...o, payee: this.d.store.workflow<Payee>('offer-payee', o.offerId) });
           this.saveOffer({ ...o, status: 'matched', listingId: best.listingId, tradeId: started.tradeId });
           this.d.log(`[matcher] offer ${o.offerId} matched with ${best.listingId}: trade ${started.tradeId}`);
         } catch (err) {

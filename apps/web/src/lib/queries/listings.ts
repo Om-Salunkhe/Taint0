@@ -9,7 +9,7 @@ export function useListings() {
   return useQuery<{ listings: BuyerListing[]; total: number }>({
     queryKey: ["listings"],
     queryFn: async () => {
-      const { items, total } = await getPage<BuyerListing>("/api/listings?limit=100", "Could not load the buyer listings");
+      const { items, total } = await getPage<BuyerListing>("/api/listings?limit=100", "Couldn't load buyer listings");
       return { listings: items, total };
     },
     // Fast while a buyer's bank check is in progress, slow otherwise.
@@ -20,7 +20,7 @@ export function useListings() {
 export function useCreateListing() {
   const queryClient = useQueryClient();
   return useMutation<CreateListingResponse, Error, CreateListingInput>({
-    mutationFn: (input) => postJson("/api/listings", input, "Could not list you", { idempotencyKey: newIdempotencyKey() }),
+    mutationFn: (input) => postJson("/api/listings", input, "Couldn't create your listing", { idempotencyKey: newIdempotencyKey() }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["listings"] }),
   });
 }
@@ -75,7 +75,7 @@ export function useMatches(input: Sale | null) {
           coverPct: String(sale!.coverPct),
           coverHours: String(sale!.coverHours),
         })}`,
-        "Could not load matching buyers",
+        "Couldn't load matching buyers",
       ),
     enabled: sale !== null,
     staleTime: 15_000,

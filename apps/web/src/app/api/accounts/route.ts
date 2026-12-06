@@ -16,7 +16,7 @@ interface RawAccount {
  * seller's debt (PolicyManager.debtOf) and the buyer's lock credit (BuyerLock.buyerOwed) from the contracts.
  */
 export const GET = route(async (request) => {
-  const raw = await agentsFetch<{ buyer: RawAccount; seller: RawAccount & { upiConfigured: boolean } }>("/accounts");
+  const raw = await agentsFetch<{ buyer: RawAccount; seller: RawAccount }>("/accounts");
   const [buyerBalance, sellerBalance, debt, owed] = await Promise.all([
     settle(usdcBalance(raw.buyer.accountId)),
     settle(usdcBalance(raw.seller.accountId)),

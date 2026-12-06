@@ -17,6 +17,18 @@ browser ──▶ Vercel: apps/web (Next.js pages + /api routes)
 
 Deploy in this order: evidence → demo bank → agents → web. Each step needs the URL of the one before it.
 
+## Live services
+
+| Service | URL | Health |
+| --- | --- | --- |
+| Agents API | https://taintzero-agents.onrender.com | `/health` (every other route needs the bearer token) |
+| Evidence | https://taintzero-evidence.onrender.com | `/health`; the signer at `/v1/attester` |
+| Demo Bank | https://taintzero-demo-bank.onrender.com | `/health` |
+| Web app | Vercel (set `CORS_ORIGINS` on the evidence service to its URL once it is live) | |
+
+`render.yaml` sets the URLs the services use to reach each other (`EVIDENCE_URL`, `DEMO_BANK_URL`). Change them there
+if a service ever moves.
+
 ## Before you start
 
 - A Hedera testnet operator and the six agent keys (from the team, never from git), the Reclaim org secret, and an
@@ -27,17 +39,15 @@ Deploy in this order: evidence → demo bank → agents → web. Each step needs
 
 ## Render: the Blueprint
 
-`render.yaml` at the repo root defines the evidence service and the agents, with their disks, health checks and every
+`render.yaml` at the repo root defines the evidence service, the agents and Demo Bank, with their disks, health checks and every
 public setting. In the Render dashboard: **New → Blueprint → this repo**. Render then asks once for each secret
 (`sync: false`); paste them from your local `.env` files. After the first deploy:
 
-1. Copy the evidence URL into the agents' `EVIDENCE_URL`, and check that `<evidence>/v1/attester` shows the signer in
-   `ATTESTER_ADDRESS`.
+1. Check that `https://taintzero-evidence.onrender.com/v1/attester` shows the signer in `ATTESTER_ADDRESS`.
 2. Copy the agents' generated `API_TOKEN` to Vercel as `AGENTS_API_TOKEN`.
-3. Create the Reclaim callback subscription for `https://<evidence>/reclaim/callback`.
+3. Create the Reclaim callback subscription for `https://taintzero-evidence.onrender.com/reclaim/callback`.
 
-Demo Bank isn't in the Blueprint. Add it by hand (step 2 below) if you demo claims. The sections below describe the
-same settings, for setting a service up by hand.
+The sections below describe the same settings, for setting a service up by hand.
 
 ## Render: shared settings
 
@@ -58,9 +68,9 @@ with:
 - Environment (from `apps/evidence/.env.example`): `RECLAIM_ORG_SECRET`, `ATTESTER_PRIVATE_KEY` (**set it**: without
   it the signer changes on every deploy and the contracts stop trusting it), `ATTESTER_ID_SALT`,
   `ATTESTER_CHAIN_ID=296`, `ATTESTER_VERIFYING_CONTRACT`, `CORS_ORIGINS=https://<your-web>.vercel.app`,
-  `DEMO_BANK_URL=https://<demo-bank>.onrender.com`. Render sets `PORT`, and the service reads it.
+  `DEMO_BANK_URL=https://taintzero-demo-bank.onrender.com`. Render sets `PORT`, and the service reads it.
 - Reclaim calls `POST /reclaim/callback`, so the service must be public. Create a Reclaim callback subscription for
-  `https://<evidence>.onrender.com/reclaim/callback` (see `apps/evidence/README.md`).
+  `https://taintzero-evidence.onrender.com/reclaim/callback` (see `apps/evidence/README.md`).
 - Proof sessions are saved to a JSON file. Attach a Render **Disk** at `/var/data` and set
   `EVIDENCE_DATA_FILE=/var/data/evidence.json`, or sessions in progress are lost on every deploy.
 - Check that `GET /v1/attester` returns the signer that `ATTESTER_ADDRESS` in the agents' environment pins.
@@ -81,13 +91,12 @@ with:
 | `API_HOST` | `0.0.0.0` | Render routes traffic into the container |
 | `API_PORT` | `10000` | Render's default port. The agents read `API_PORT`, not `PORT`, so make them match (or set `PORT` to the same value) |
 | `API_TOKEN` | the token from above | Required once `API_HOST` isn't local: the API refuses to start without it |
-| `EVIDENCE_URL` | `https://<evidence>.onrender.com` | |
+| `EVIDENCE_URL` | `https://taintzero-evidence.onrender.com` | |
 | `FRAUD_CHECK_URL` | `http://localhost:4300` | Vanguard's x402 fraud check runs in the same container; it isn't exposed |
 | `AGENTS_DATA_FILE` | a path on a **persistent disk**, e.g. `/var/data/agents.sqlite` | The trades live in SQLite. Without a Render disk they are lost on every deploy |
-| `SELLER_UPI_ID`, `SELLER_UPI_NAME` | optional | The buyer's payment QR code |
 
 - Attach a Render **Disk** mounted at `/var/data`.
-- Check that `GET https://<agents>.onrender.com/health` returns `{ "ok": true }`. Every other route needs
+- Check that `GET https://taintzero-agents.onrender.com/health` returns `{ "ok": true }`. Every other route needs
   `Authorization: Bearer <API_TOKEN>`.
 
 ## 4. Web app (`apps/web`) on Vercel
@@ -106,7 +115,7 @@ Environment variables (Production and Preview):
 
 | Variable | Value |
 | --- | --- |
-| `AGENTS_API_URL` | `https://<agents>.onrender.com` |
+| `AGENTS_API_URL` | `https://taintzero-agents.onrender.com` |
 | `AGENTS_API_TOKEN` | the same token as the agents' `API_TOKEN`. **Server only: never prefix it with `NEXT_PUBLIC_`** |
 | `NEXT_PUBLIC_PROJECT_ID` | Reown (WalletConnect) project ID. Required: the build fails without it |
 | `HEDERA_JSON_RPC_URL`, `HEDERA_MIRROR_URL` | optional; the defaults are testnet |
