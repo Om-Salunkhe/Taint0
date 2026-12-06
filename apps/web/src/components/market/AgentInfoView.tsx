@@ -13,6 +13,7 @@ import {
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { Link, MorphingAgentBlock, Tag, type UnderwriterAgentKey } from "@taintzero/ui";
 import { getModelKey, getModelColor } from "@/lib/agents/models";
+import { EnsIdentities } from "@/components/market/EnsIdentities";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -423,6 +424,8 @@ export function AgentInfoView() {
           ))}
         </ol>
       </section>
+
+      <EnsIdentities />
 
       <AgentScroller agents={AGENTS} />
     </motion.div>

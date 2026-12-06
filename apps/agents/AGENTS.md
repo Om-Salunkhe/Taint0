@@ -55,3 +55,5 @@ Read [README.md](README.md) first. Rules for changing this folder:
 | `src/evidence.ts`, `src/quote.ts`, `src/chain.ts`, `src/hedera.ts`, `src/keys.ts` | Evidence client and checks, EIP-712 quotes, contracts, Hedera, keys |
 | `src/store.ts`, `src/trace.ts`, `src/api.ts` | SQLite records, step traces, HTTP API |
 | `scripts/setup-testnet.ts`, `scripts/run-trade.ts` | One-time Hedera setup; guided end-to-end trade |
+| `src/ens.ts`, `src/ens-standards.ts` | ENS identities (Sepolia ENSv2): resolve, verify owned accounts / ERC-8004 link, `verifySigner` for the seller, status writes |
+| `scripts/ens/*` | ENS setup: `register`, `fleet` (subtree, resolvers, EAC, prune/spawn), `erc8004`, `records`, `check`; see `docs/ENS_INTEGRATION.md` |
