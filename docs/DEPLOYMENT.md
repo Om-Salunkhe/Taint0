@@ -94,6 +94,8 @@ with:
 | `EVIDENCE_URL` | `https://taintzero-evidence.onrender.com` | |
 | `FRAUD_CHECK_URL` | `http://localhost:4300` | Vanguard's x402 fraud check runs in the same container; it isn't exposed |
 | `AGENTS_DATA_FILE` | a path on a **persistent disk**, e.g. `/var/data/agents.sqlite` | The trades live in SQLite. Without a Render disk they are lost on every deploy |
+| `ENS_ROOT` | `taintzero.eth` | Turns on ENS identities: the seller's agent accepts quotes only from verified insurer names, and `GET /ens` feeds `/agents/info`. Unset, ENS is off |
+| `ENS_RPC_URL` | `https://ethereum-sepolia-rpc.publicnode.com` | Sepolia RPC for the ENS reads (this is the default) |
 
 - Attach a Render **Disk** mounted at `/var/data`.
 - Check that `GET https://taintzero-agents.onrender.com/health` returns `{ "ok": true }`. Every other route needs

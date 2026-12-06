@@ -150,6 +150,13 @@ services:
       - key: ALPHA_POOL_ADDRESS
         value: "0x66008623fC82554750F814D31b708E7935b988ca"
 
+      # ENS identities on Sepolia ENSv2 (docs/ENS_INTEGRATION.md). Set: the seller's agent accepts a quote only from
+      # a verified ENS identity of a live insurer, and GET /ens serves the identities to the web app.
+      - key: ENS_ROOT
+        value: taintzero.eth
+      - key: ENS_RPC_URL
+        value: https://ethereum-sepolia-rpc.publicnode.com
+
       # Models
       - key: OPENAI_API_KEY
         sync: false
