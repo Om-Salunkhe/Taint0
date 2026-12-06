@@ -1,19 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ExternalLink, X } from "lucide-react";
 import { EmptyState, ErrorState, Link, Skeleton, toast } from "@taintzero/ui";
 import { InlineError, OfflineBanner, RefreshError } from "@/components/shared/QueryErrors";
 import { HttpError, isServiceDown } from "@/lib/queries/http";
-import type { TradeRole } from "@taintzero/types";
-import { ToneTag } from "@/components/shared/StatusTag";
-import { Segmented, formatInr, formatUsdc } from "@/components/trade/create/formParts";
+import { EASE } from "@/components/trade/create/formParts";
 import { useTradeAction, useTradeDetail, type TradeActionInput } from "@/lib/queries/trades";
 import { useTradeConfig } from "@/lib/queries/config";
 import { useRoleStore } from "@/lib/stores/role";
 import { BankCheckCard, CoverCard, PaymentCard, QuotesCard, RecoveryCard, TimelineCard } from "./TradeSteps";
-import { TradeSidebar } from "./TradeSidebar";
+import { AgentsRail } from "./AgentsRail";
+import { PaymentPanel } from "./PaymentPanel";
+import { SidebarGroups } from "./SidebarGroups";
+import { TradeHeader } from "./TradeHeader";
+import { TradeProgress } from "./TradeProgress";
+import type { AgentId } from "./tradeView";
 
 export interface TradeRoomViewProps {
   tradeId: string;
@@ -31,6 +34,7 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
   const role = useRoleStore((s) => s.role);
   const setRole = useRoleStore((s) => s.setRole);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
+  const [agent, setAgent] = useState<AgentId | null>(null);
 
   useEffect(() => {
     void useRoleStore.persist.rehydrate();
@@ -101,15 +105,15 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
   const offline = !trade.agentsOnline || stale;
 
   const actions = trade.actions[role];
-  const other: TradeRole = role === "seller" ? "buyer" : "seller";
-  const otherHasActions = trade.actions[other].length > 0;
+  // The buyer's sidebar turns into the payment panel while the USDC waits in escrow for their UPI payment.
+  const paying = role === "buyer" && trade.stage === "payment" && trade.agentsOnline && !offline;
   const stepProps = { trade, role, actions, run, pending: action.isPending, config };
 
   return (
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
+      transition={{ duration: 0.4, ease: EASE }}
       className="mx-auto w-full max-w-7xl space-y-6 pb-10"
     >
       <BackToTrades />
@@ -139,45 +143,11 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
           busy={configQuery.isFetching}
         />
       )}
-      <header className="border-tint/[0.06] flex flex-col justify-between gap-4 border-b pb-5 lg:flex-row lg:items-end">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-foreground font-mono text-xl font-semibold tracking-tight sm:text-2xl">{trade.id}</h1>
-            <ToneTag tone={trade.tone}>{trade.status}</ToneTag>
-            {trade.syncing && (
-              <span title="The agents and the contracts don't agree yet, usually because a transaction is still confirming.">
-                <ToneTag tone="brand">Confirming on-chain…</ToneTag>
-              </span>
-            )}
-          </div>
-          <p className="text-muted font-mono text-sm tabular-nums">
-            {formatUsdc(trade.amountUsdc)} USDC for {formatInr(trade.amountInr)} ·{" "}
-            {trade.coverHours % 24 === 0 ? `${trade.coverHours / 24} days` : `${trade.coverHours} hours`} of cover · opened{" "}
-            {new Date(trade.createdAt).toLocaleString()}
-          </p>
-          {trade.chain.error && (
-            <p className="text-warning-light text-xs">
-              Couldn&apos;t read this trade from the contracts right now, so amounts are the agents&apos; copy.
-            </p>
-          )}
-        </div>
-        <div className="space-y-1.5">
-          <div className="w-full sm:w-56">
-            <Segmented<TradeRole>
-              ariaLabel="View as"
-              value={role}
-              onChange={setRole}
-              options={[
-                { value: "seller", label: "Seller view" },
-                { value: "buyer", label: "Buyer view" },
-              ]}
-            />
-          </div>
-          {otherHasActions && actions.length === 0 && (
-            <p className="text-warning-light text-xs lg:text-right">Waiting on the {other}. Switch view to act for them.</p>
-          )}
-        </div>
-      </header>
+      <TradeHeader trade={trade} role={role} onRole={setRole} />
+      <div className="border-tint/[0.08] bg-surface rounded-2xl border px-2 py-4 sm:px-4">
+        <TradeProgress trade={trade} />
+      </div>
+      <AgentsRail trade={trade} selected={agent} onSelect={setAgent} />
 
       {proofUrl && (
         <div className="border-brand/30 bg-brand/[0.06] flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs">
@@ -198,18 +168,33 @@ export function TradeRoomView({ tradeId }: TradeRoomViewProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
         {/* A disabled fieldset disables every button and input inside it, so no step runs while the agents are down. */}
-        <fieldset disabled={offline} className="min-w-0 space-y-4 lg:col-span-7">
-          <BankCheckCard {...stepProps} />
-          <QuotesCard {...stepProps} />
-          <PaymentCard {...stepProps} />
-          <CoverCard {...stepProps} />
-          <RecoveryCard {...stepProps} />
-          <TimelineCard trade={trade} />
+        <fieldset disabled={offline} className="min-w-0 lg:col-span-7">
+          <motion.div initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.07 } } }} className="space-y-4">
+            <BankCheckCard {...stepProps} />
+            <QuotesCard {...stepProps} />
+            <PaymentCard {...stepProps} />
+            <CoverCard {...stepProps} />
+            <RecoveryCard {...stepProps} />
+            <TimelineCard trade={trade} filter={agent} onFilter={setAgent} />
+          </motion.div>
         </fieldset>
-        <div className="lg:sticky lg:top-24 lg:col-span-5">
-          <TradeSidebar trade={trade} />
+        {/* On a phone the payment panel comes first, right under the progress bar. */}
+        <div className={`lg:sticky lg:top-24 lg:col-span-5 ${paying ? "order-first lg:order-none" : ""}`}>
+          <AnimatePresence mode="wait" initial={false}>
+            {paying ? (
+              <PaymentPanel
+                key="pay"
+                trade={trade}
+                canMarkSent={trade.actions.buyer.includes("buyer_sent")}
+                run={run}
+                pending={action.isPending}
+              />
+            ) : (
+              <SidebarGroups key="groups" trade={trade} />
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </motion.div>
