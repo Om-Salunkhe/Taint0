@@ -1,0 +1,61 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "root": {
+    "name": "taintzero.eth",
+    "owner": "0x2256220d2Dbd5cb27e452C34265d18A0A31f80d5",
+    "resolver": "0x66DAe02e9488948eCc567b141Ab44749F4869fE9",
+    "tokenId": "3183520424766859915159537189687518864235857363655485217758435584666616463360",
+    "expiresAt": 1828036119,
+    "subregistry": "0x691194de1370191A3925e00653CdA781D02aF742"
+  },
+  "agents": {
+    "sentinel": {
+      "name": "sentinel.taintzero.eth",
+      "address": "0x02b88D9EBFCf351B0504f0926da57507716876c3",
+      "resolver": "0xAfFaa6a438aC5d5633c7c0659833E9180a787C0D",
+      "tokenId": "94281439953843767483001849514092260763885450690544025134760126535158103801856",
+      "erc8004AgentId": "402"
+    },
+    "vanguard": {
+      "name": "vanguard.taintzero.eth",
+      "address": "0x45690434f5ae1097182a9085302aae8BD77eb3D0",
+      "resolver": "0x4aAe0aA319723a8F0Be3b6F362524AaEf02E989d",
+      "tokenId": "14910667795811509376146579428643557301240946662389154945331550574876551020544",
+      "erc8004AgentId": "403"
+    },
+    "alpha": {
+      "name": "alpha.taintzero.eth",
+      "address": "0x034f6bA5816Ff87C4Bd63E62767a6760A4B0695F",
+      "resolver": "0xAF0a37850CE73547E056E5B17D03E5d045dB1522",
+      "tokenId": "49747578351961873600101888628702675272467029400415710410441263855871866175488",
+      "erc8004AgentId": "404"
+    },
+    "recovery": {
+      "name": "recovery.taintzero.eth",
+      "address": "0x4a4cBed9c79a5828aa77C000440E8ac3D62Ca91a",
+      "resolver": "0x5e74e1EEFa121Fa895872f00E8532989081Ffd00",
+      "tokenId": "35627050589528579549122098253684677287245705465201118288006034402950061752320",
+      "erc8004AgentId": "405"
+    },
+    "seller": {
+      "name": "seller.taintzero.eth",
+      "address": "0x6C5744FF2178599776E4477cC1cd947decD72619",
+      "resolver": "0x66DAe02e9488948eCc567b141Ab44749F4869fE9",
+      "tokenId": "25179563140548676240314281566411099074038571880405362804634614033476548034560",
+      "erc8004AgentId": "409"
+    },
+    "buyer": {
+      "name": "buyer.taintzero.eth",
+      "address": "0x9D03aF281f80404064230b0BFb7Cb27693cb1415",
+      "resolver": "0x66DAe02e9488948eCc567b141Ab44749F4869fE9",
+      "tokenId": "70610249916430166975309652238470544059621991469804518216946528403448190205952",
+      "erc8004AgentId": "410"
+    }
+  },
+  "updatedAt": "2026-12-05T20:06:03.734Z",
+  "erc8004": {
+    "chainId": 296,
+    "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e"
+  }
+}

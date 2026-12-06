@@ -15,6 +15,7 @@ import type { Wallet } from 'ethers';
 import type { Meta } from './bus.js';
 import { ContractsNotReady, type Chain } from './chain.js';
 import type { Config, GroupKey, InsurerKey } from './config.js';
+import type { EnsDirectory } from './ens.js';
 import {
   attestationHash,
   riskHash,
@@ -66,7 +67,12 @@ export interface InsurerDeps {
   log: (line: string) => void;
   /** Posts to a topic; defaults to a real Hedera submit with this agent's client. Replaced only in tests. */
   publish?: (topicId: string, json: string) => Promise<{ sequence: number; transactionId: string }>;
+  /** ENS: the insurer keeps its own `taintzero.status` record current with its delegated key. */
+  ens?: Pick<EnsDirectory, 'writeStatus'>;
 }
+
+/** At most one status write per insurer per this many ms (each is a Sepolia transaction). */
+const STATUS_EVERY_MS = 60_000;
 
 /** One cover level as priced for this trade. */
 interface Level {
@@ -98,6 +104,8 @@ export class Insurer {
   readonly wallet: Wallet;
   private readonly system: string;
   private readonly working = new Set<string>();
+  private statusAt = 0;
+  private statusBusy = false;
 
   constructor(private readonly d: InsurerDeps) {
     this.persona = d.cfg.insurers[d.key];
@@ -511,6 +519,33 @@ export class Insurer {
     } catch (err) {
       this.d.log(`[${key}] ${req.tradeId} could not post its ${q.decision}: ${(err as Error).message}`);
     }
+    void this.publishStatus();
+  }
+
+  /**
+   * Writes this insurer's live state to its own ENS name (`taintzero.status`), with its own key: open or paused,
+   * and how full its pool is. Throttled, and never in the way of a quote.
+   */
+  async publishStatus(force = false) {
+    const { ens, store, key, pools } = this.d;
+    if (!ens || this.statusBusy || (!force && Date.now() - this.statusAt < STATUS_EVERY_MS)) return;
+    this.statusBusy = true;
+    try {
+      const paused = store.pausedUntil(key);
+      const pool = await pools.view(key).catch(() => undefined);
+      const status = {
+        state: paused ? 'paused' : 'open',
+        ...(paused && { pausedUntil: new Date(paused.until).toISOString() }),
+        ...(pool && { poolUsePct: Math.round(pool.utilization * 1000) / 10, stopLinePct: this.persona.stopLinePct }),
+      };
+      const hash = await ens.writeStatus(this.persona.ens, this.d.cfg.accounts[key].key, status);
+      this.statusAt = Date.now();
+      this.d.log(`[${key}] ENS status ${status.state} written to ${this.persona.ens} (${hash})`);
+    } catch (err) {
+      this.d.log(`[${key}] ENS status not written: ${(err as Error).message.slice(0, 120)}`);
+    } finally {
+      this.statusBusy = false;
+    }
   }
 
   /** A decision naming this insurer opens its policy share at the chosen cover level. */
@@ -575,6 +610,7 @@ export class Insurer {
     );
     if (this.persona.pauseAfterPayoutMinutes > 0) {
       store.pause(key, Date.now() + this.persona.pauseAfterPayoutMinutes * 60_000, `paid a claim on ${e.tradeId}`);
+      void this.publishStatus(true);
     }
     // No permanent flag here: the buyer's review on BuyerLock decides (see review.ts).
   }

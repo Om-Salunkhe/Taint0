@@ -204,6 +204,30 @@ assert.equal(dec.payBy! - dec.at, cfg.escrow.paymentWindowMinutes * 60, 'the pay
 assert.ok(notes.some((n) => /vanguard.taintzero.eth: signature does not match/.test(n)), 'the forged menu is rejected');
 assert.ok(notes.some((n) => /waiting for contracts/.test(n)), 'no contracts: the step says so instead of pretending');
 
+// ---- ENS: with identities on, a correctly signed quote from a name that fails its ENS check doesn't count ----
+const ensChecked: string[] = [];
+const ensSeller = new Seller({
+  cfg,
+  store,
+  evidence,
+  mirror: { evmAddress: async (a: string) => evm[a] } as unknown as Mirror,
+  chain: new Chain(cfg),
+  hedera: {} as Client,
+  log: () => {},
+  publish,
+  ens: {
+    verifySigner: async (name: string, signer: string) => {
+      ensChecked.push(`${name}=${signer.toLowerCase()}`);
+      return name.startsWith('alpha.') ? "alpha.taintzero.eth is not in taintzero.eth's insurer list" : undefined;
+    },
+  },
+});
+const ensView = await ensSeller.validQuotes(seller.get('tz-a1')!, true);
+assert.ok(ensView.rejected.some((r) => /^alpha\.taintzero\.eth: ENS: .*insurer list/.test(r)), JSON.stringify(ensView.rejected));
+assert.ok(!ensView.valid.some((c) => c.insurer === cfg.accounts.alpha.id), 'a pruned insurer is out of the market');
+assert.ok(ensView.valid.some((c) => c.insurer === cfg.accounts.sentinel.id), 'a verified insurer still counts');
+assert.ok(ensChecked.includes(`sentinel.taintzero.eth=${sentinel.agent.wallet.address.toLowerCase()}`), 'the signer checked is the quote signer');
+
 // ---- Learning: the decision opens 150% policies; the bank holds ₹2,000 on a ₹500 trade ----
 for (const a of [sentinel, alpha, vanguard]) a.agent.onDecision(dec, { consensusAt: new Date() });
 const sp = store.policy('sentinel', 'tz-a1')!;

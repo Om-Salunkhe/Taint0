@@ -47,7 +47,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `/trades` | `trade/TradesHubView` (+ `ListingsPanel`) | `useTradesList`, `useAgentAccounts`, `useListings` | `GET /api/trades`, `/api/accounts`, `/api/listings` |
 | `/trades/[id]` | `trade/detail/TradeRoomView` (`TradeHeader`, `TradeProgress`, `AgentsRail`, `TradeSteps` in `StepCard`s, `PaymentPanel`, `SidebarGroups`; view helpers in `tradeView.ts`) | `useTradeDetail` (polls 3 s while busy), `useTradeAction`, `useTradeConfig` | `GET /api/trades/{id}`, `POST /api/trades/{id}/actions` |
 | `/agents` | `market/AgentsArenaView` | `useAgentsDashboard({ live: true })` (5 s), `useApprovalDecision` | `GET /api/agents`, `PUT /api/approvals/{id}/decision` |
-| `/agents/info` | `market/AgentInfoView` (the three insurers only) | none: static copy, never calls the backend | Insurer settings written into the view from `apps/agents/config/agents.json`; update both together |
+| `/agents/info` | `market/AgentInfoView` (the three insurers only) + `market/EnsIdentities` | static copy; only the ENS panel calls the backend (`useEnsIdentities` → `/api/ens`) | Insurer settings written into the view from `apps/agents/config/agents.json`; update both together |
 | `/pool` | `pool/PoolView` | `usePoolOverview` | `GET /api/pools` |
 
 | API route | Composes |
@@ -64,6 +64,7 @@ page (src/app/(app)/*) → view (src/components/*) → hook (src/lib/queries/*) 
 | `POST /api/matches/{id}/trade` | agents `POST /matches/:id/trade`: the seller picks a listed buyer, with the seller's UPI ID (`sellerUpiId`, required). The trade uses the buyer's own wallet from the listing |
 | `GET /api/wallets/{address}` | mirror node: whether a wallet is a Hedera account that can receive the trade token (associated, or free automatic associations). The buy form checks it before listing, since Escrow releases the USDC to that wallet. `no-store` |
 | `GET /api/agents` | agents `GET /agents` |
+| `GET /api/ens` | agents `GET /ens` (the agents' ENS identities under `taintzero.eth`, verified live; cached 30 s) |
 | `PUT /api/approvals/{id}/decision` | agents `POST /approvals/:id`; the same decision twice is a 200, the other one a 409 |
 
 **Every route goes through `route()` in `src/server/api.ts`.** Don't write a bare `export async function GET`. It gives:

@@ -9,6 +9,7 @@ import { Buyer } from './buyer.js';
 import { Chain } from './chain.js';
 import { Matcher } from './matching.js';
 import { INSURERS, loadConfig, ROLES, type InsurerKey, type Role } from './config.js';
+import { EnsDirectory } from './ens.js';
 import { EvidenceClient } from './evidence.js';
 import { FraudCheckBuyer, fraudServer, MatchingFeePayer } from './fraud.js';
 import { agentClient, Mirror } from './hedera.js';
@@ -33,15 +34,18 @@ const clients = Object.fromEntries(ROLES.map((r) => [r, agentClient(cfg.network,
   ReturnType<typeof agentClient>
 >;
 
+// ENS identities on Sepolia ENSv2: every agent is a name under ENS_ROOT (scripts/ens set them up).
+const ens = cfg.ens ? new EnsDirectory({ root: cfg.ens.root, rpcUrl: cfg.ens.rpcUrl, hederaRpcUrl: cfg.jsonRpcUrl }) : undefined;
+
 const fraudBuyer = cfg.insurers.alpha.fraudCheck === 'buy' ? new FraudCheckBuyer(cfg, store) : undefined;
 const insurers = Object.fromEntries(
   INSURERS.map((k) => [
     k,
-    new Insurer({ cfg, key: k, store, evidence, pools, hedera: clients[k], llm, chain, mirror, ...(k === 'alpha' && fraudBuyer ? { fraudBuyer } : {}), log }),
+    new Insurer({ cfg, key: k, store, evidence, pools, hedera: clients[k], llm, chain, mirror, ...(k === 'alpha' && fraudBuyer ? { fraudBuyer } : {}), ...(ens && { ens }), log }),
   ]),
 ) as Record<InsurerKey, Insurer>;
 const buyer = new Buyer({ cfg, store, evidence, chain, mirror, hedera: clients.buyer, log });
-const seller = new Seller({ cfg, store, evidence, mirror, chain, hedera: clients.seller, log });
+const seller = new Seller({ cfg, store, evidence, mirror, chain, hedera: clients.seller, ...(ens && { ens }), log });
 // A lifted hold: the recovery agent asks the seller's agent to repay the pools.
 const recovery = new Recovery({ cfg, store, evidence, chain, hedera: clients.recovery, llm, log, onHoldLifted: (id) => seller.repay(id) });
 const matcher = new Matcher({ cfg, store, evidence, pools, chain, buyer, seller, log });
@@ -70,6 +74,16 @@ for (const r of ROLES) {
 }
 log(`[startup] insurer model ${cfg.insurerModel}, recovery model ${cfg.recoveryModel}`);
 log(`[startup] contracts ${chain.ready ? 'set' : 'not set: contract steps will report "waiting for contracts"'}`);
+if (ens) {
+  try {
+    const live = await ens.insurers();
+    log(`[startup] ENS ${cfg.ens!.root} on Sepolia: insurers ${live.join(', ') || 'none'}; quotes are checked against their ENS identities`);
+  } catch (err) {
+    log(`[startup] ENS ${cfg.ens!.root} not reachable yet: ${(err as Error).message}`);
+  }
+} else {
+  log('[startup] ENS off (ENS_ROOT not set): quotes are checked against the signature only');
+}
 try {
   const info = await evidence.attester();
   log(`[startup] evidence service ${cfg.evidenceUrl} signs as ${info.signer}`);
@@ -81,7 +95,7 @@ if (cfg.insurers.vanguard.fraudCheck === 'sell') {
   fraudServer({ cfg, store, evidence, log, matcher }).listen(cfg.fraudPort, () => log(`[vanguard] fraud check on :${cfg.fraudPort} (x402)`));
 }
 const feePayer = cfg.matchingFeeAccount ? new MatchingFeePayer(cfg, store) : undefined;
-apiServer({ cfg, store, buyer, seller, insurers, recovery, pools, matcher, feePayer }).listen(cfg.apiPort, cfg.apiHost, () =>
+apiServer({ cfg, store, buyer, seller, insurers, recovery, pools, matcher, feePayer, ...(ens && { ens }) }).listen(cfg.apiPort, cfg.apiHost, () =>
   log(`[api] http://${cfg.apiHost}:${cfg.apiPort}`),
 );
 
