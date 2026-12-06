@@ -2,7 +2,7 @@
 // Makes the server env files from the deployment env files in the repo root, on your own machine.
 //   node deploy/server-env.mjs <public-ip> <web-url> [domain]
 //   node deploy/server-env.mjs 34.93.10.20 https://taintzero.vercel.app
-// Reads   .env.agents .env.evidence .env.demo-bank .env.web   (gitignored, never committed)
+// Reads   apps/<app>/.env.production for agents, evidence, demo-bank and web   (gitignored, never committed)
 // Writes  .env.server.agents .env.server.evidence .env.server.demo-bank .env.server.web   (gitignored)
 // It never prints a value.
 import { readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
@@ -18,7 +18,7 @@ const url = (sub) => `https://${sub}.${domain}`;
 const root = resolve(import.meta.dirname, '..');
 
 function convert(name, set, drop = []) {
-  const src = resolve(root, `.env.${name}`);
+  const src = resolve(root, 'apps', name, '.env.production');
   if (!existsSync(src)) throw new Error(`missing ${src}`);
   const out = [];
   const seen = new Set();
