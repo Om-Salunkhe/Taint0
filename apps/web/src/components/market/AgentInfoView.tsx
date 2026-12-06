@@ -12,12 +12,7 @@ import {
 } from "framer-motion";
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { Link, MorphingAgentBlock, Tag, type UnderwriterAgentKey } from "@taintzero/ui";
-import type { InsurerView, TradeConfig } from "@taintzero/types";
-import { bpsPct, formatInr } from "@/components/trade/create/formParts";
 import { getModelKey, getModelColor } from "@/lib/agents/models";
-import { useAgentsDashboard } from "@/lib/queries/agents";
-import { useTradeConfig } from "@/lib/queries/config";
-import { InlineError } from "@/components/shared/QueryErrors";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -128,10 +123,10 @@ function Stat({
   accent: string;
 }) {
   return (
-    <Reveal className="border-line min-w-0 border-t pt-4">
+    <Reveal className="border-line min-w-0 border-t pt-3">
       <p className="text-muted text-xs">{label}</p>
 
-      <p className="text-foreground mt-2 font-mono text-3xl font-semibold tracking-tight lg:text-4xl">
+      <p className="text-foreground mt-1.5 font-mono text-lg font-semibold tracking-tight lg:text-xl">
         {value}
       </p>
 
@@ -148,7 +143,7 @@ function Stat({
         </div>
       )}
 
-      <p className="text-muted mt-2.5 text-sm font-light">{hint}</p>
+      <p className="text-muted mt-2 text-xs font-light">{hint}</p>
     </Reveal>
   );
 }
@@ -163,7 +158,7 @@ function Group({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <Reveal className="flex items-center gap-3">
         <h4 className="text-foreground text-sm font-medium">{title}</h4>
 
@@ -189,15 +184,15 @@ function CheckList({
   const Icon = tone === "success" ? CheckCircle2 : XCircle;
 
   return (
-    <div role="list" className="space-y-3">
+    <div role="list" className="space-y-2">
       {items.map((item) => (
         <Reveal key={item}>
           <div
             role="listitem"
-            className="text-foreground flex items-start gap-3 text-base leading-snug lg:text-lg"
+            className="text-foreground-secondary flex items-start gap-2.5 text-sm leading-snug"
           >
             <Icon
-              className={`mt-[3px] h-5 w-5 shrink-0 ${
+              className={`mt-[1px] h-4 w-4 shrink-0 ${
                 tone === "success" ? "text-success-light" : "text-danger-light"
               }`}
             />
@@ -210,14 +205,14 @@ function CheckList({
 }
 
 
-// ---------------------------------------------------------------- the six agents
+// ---------------------------------------------------------------- the three insurers
 
 interface AgentProfile {
   id: string;
   name: string;
   /** What it is, in a tag. */
   role: string;
-  tag: "brand" | "success" | "warning";
+  tag: "brand";
   model: UnderwriterAgentKey;
   bio: string;
   stats: { label: string; value: string; hint: string; bar?: number }[];
@@ -225,101 +220,77 @@ interface AgentProfile {
   cannot: string[];
 }
 
-const FRAUD_CHECK: Record<InsurerView["settings"]["fraudCheck"], string> = {
-  sell: "Runs its own fraud check and sells it to the other insurers over x402.",
-  buy: "Buys a fraud check over x402 when the buyer shows no salary.",
-  none: "Uses no outside data: only the buyer's proven bank facts.",
-};
+const BIO = (name: string) =>
+  `${name} prices every trade request from the buyer's proven bank facts. A formula sets the price; its model may move it inside a band; code checks the offer before it is signed and posted to the quotes topic.`;
 
-function insurerProfile(i: InsurerView): AgentProfile {
-  const s = i.settings;
-  return {
-    id: i.key,
-    name: i.name,
-    role: `${i.style} insurer`,
+const COMMON_DOES = [
+  "Quotes a fee, a share and a buyer lock for each cover level",
+  "Signs its offer (EIP-712) so the seller's agent can use it on-chain",
+];
+
+const POOL_ONLY = "Move pool money: payouts happen only through PolicyManager.claim";
+
+/** The three insurers. Static copy describing how each one is set up. */
+const AGENTS: AgentProfile[] = [
+  {
+    id: "sentinel",
+    name: "Sentinel",
+    role: "careful insurer",
     tag: "brand",
-    model: getModelKey(i.key),
-    bio: `${i.name} prices every trade request from the buyer's proven bank facts. A formula sets the price; its model may move it inside a band; code checks the offer before it is signed and posted to the quotes topic.`,
+    model: getModelKey("sentinel"),
+    bio: BIO("Sentinel"),
     stats: [
-      { label: "Risk groups it covers", value: s.groups.join(" · "), hint: "Groups come from the buyer's bank proof." },
-      { label: "Model's price band", value: `±${s.bandPct}%`, hint: "How far the model may move the formula price." },
-      {
-        label: "Stops quoting at",
-        value: `${s.stopLinePct}%`,
-        hint: i.pool ? `of its pool promised; now ${i.pool.utilizationPct}%` : "of its pool promised",
-        bar: i.pool?.utilizationPct,
-      },
+      { label: "Risk groups it covers", value: "A", hint: "Salaried buyers only." },
+      { label: "Model's price band", value: "±10%", hint: "How far the model may move the formula price." },
+      { label: "Stops quoting at", value: "60%", hint: "of its pool promised", bar: 60 },
     ],
     does: [
-      "Quotes a fee, a share and a buyer lock for each cover level",
-      "Signs its offer (EIP-712) so the seller's agent can use it on-chain",
-      FRAUD_CHECK[s.fraudCheck],
-      "Asks a person first for trades above its approval size",
+      ...COMMON_DOES,
+      "Uses no outside data: only the buyer's proven bank facts",
+      "Pauses for an hour after any payout",
+      "Asks a person first for trades above ₹2,000",
     ],
-    cannot: [
-      `Price below its margin (${bpsPct(s.marginBps)}) or outside its band`,
-      "Quote once its pool is past the stop line",
-      "Move pool money: payouts happen only through PolicyManager.claim",
+    cannot: ["Price below its margin (0.1%) or outside its band", "Quote once its pool is past the stop line", POOL_ONLY],
+  },
+  {
+    id: "vanguard",
+    name: "Vanguard",
+    role: "balanced insurer",
+    tag: "brand",
+    model: getModelKey("vanguard"),
+    bio: BIO("Vanguard"),
+    stats: [
+      { label: "Risk groups it covers", value: "A · B · C", hint: "Salaried, settled and thin accounts." },
+      { label: "Model's price band", value: "±20%", hint: "How far the model may move the formula price." },
+      { label: "Stops quoting at", value: "75%", hint: "of its pool promised", bar: 75 },
     ],
-  };
-}
-
-function otherProfiles(config?: TradeConfig): AgentProfile[] {
-  const seller = config?.seller;
-  const rec = config?.recovery;
-  return [
-    {
-      id: "buyer",
-      name: "Buyer's agent",
-      role: "proves the buyer",
-      tag: "success",
-      model: "actuary",
-      bio: "It opens the trade request after the buyer proves their bank account on Reclaim. Only rounded numbers and hashes reach the topics; the evidence service keeps the raw values.",
-      stats: [
-        {
-          label: "Quote window",
-          value: config ? `${config.quoteWindowSeconds} s` : "—",
-          hint: "How long insurers have to quote a request.",
-        },
-      ],
-      does: ["Starts the bank proof and posts the trade request", "Proves the UPI payment from the buyer's netbanking"],
-      cannot: ["Share the buyer's balance, account number or UPI ID", "Release the USDC: Escrow does that when both proofs match"],
-    },
-    {
-      id: "seller",
-      name: "Seller's agent",
-      role: "buys cover",
-      tag: "success",
-      model: "treasury",
-      bio: "It reads the signed quotes, takes the cheapest valid offers inside the seller's rules, creates the policy and locks the USDC in Escrow. It proves the payment arrived and reports a bank hold as a claim.",
-      stats: seller
-        ? [
-            { label: "Most it pays in fees", value: bpsPct(seller.maxFeeBps), hint: "of the trade, across all insurers." },
-            { label: "Preferred cover", value: `${seller.preferredCoverPct}%`, hint: `Falls back to ${seller.fallbackCoverPct}% when that costs too much.` },
-            { label: "Asks you above", value: formatInr(seller.approvalAboveInr), hint: "Bigger trades wait for your approval." },
-          ]
-        : [],
-      does: ["Chooses cover and creates the policy on PolicyManager", "Locks the USDC in Escrow", "Proves the receipt and claims a proven hold"],
-      cannot: ["Insure while it owes a past claim", "Pay more in fees than the seller's cap"],
-    },
-    {
-      id: "recovery",
-      name: "Recovery agent",
-      role: "after a claim",
-      tag: "warning",
-      model: "recovery",
-      bio: "After a claim it drafts the letter to the bank from the evidence pack, re-checks the hold on a schedule and collects the repayment when the money is released.",
-      stats: rec
-        ? [
-            { label: "Bank reply window", value: `${rec.replyWindowDays} days`, hint: "The letter asks the bank to answer within this." },
-            { label: "Re-checks the hold on", value: rec.reminderDays.map((d) => `day ${d}`).join(", "), hint: "Each is a new hold proof." },
-          ]
-        : [],
-      does: ["Drafts the letter to the bank", "Re-checks the hold and collects the repayment", "Proposes a write-off a team member approved"],
-      cannot: ["Write off a debt alone: the contract owner confirms it"],
-    },
-  ];
-}
+    does: [
+      ...COMMON_DOES,
+      "Runs its own fraud check and sells it to the other insurers over x402",
+      "Asks a person first for trades above ₹2,000",
+    ],
+    cannot: ["Price below its margin (0.2%) or outside its band", "Quote once its pool is past the stop line", POOL_ONLY],
+  },
+  {
+    id: "alpha",
+    name: "Alpha",
+    role: "bold insurer",
+    tag: "brand",
+    model: getModelKey("alpha"),
+    bio: BIO("Alpha"),
+    stats: [
+      { label: "Risk groups it covers", value: "A · B · C · D", hint: "Every group, including the riskiest." },
+      { label: "Model's price band", value: "±30%", hint: "How far the model may move the formula price." },
+      { label: "Stops quoting at", value: "85%", hint: "of its pool promised", bar: 85 },
+    ],
+    does: [
+      ...COMMON_DOES,
+      "Buys a fraud check over x402 when the buyer shows no salary",
+      "Asks a person first for trades above ₹2,000",
+    ],
+    cannot: ["Price below its margin (0.05%) or outside its band", "Quote once its pool is past the stop line", POOL_ONLY],
+  },
+];
 
 function AgentSection({ index, total, agent, onActive }: { index: number; total: number; agent: AgentProfile; onActive: () => void }) {
   const ref = useRef<HTMLElement>(null);
@@ -331,18 +302,18 @@ function AgentSection({ index, total, agent, onActive }: { index: number; total:
   }, [crossingCenter, onActive]);
 
   return (
-    <article ref={ref} className={`flex min-h-[80vh] min-w-0 flex-col justify-center gap-8 ${index < total - 1 ? "pb-28" : ""}`}>
-      <div className="space-y-5">
+    <article ref={ref} className={`flex min-h-[70vh] min-w-0 flex-col justify-center gap-6 ${index < total - 1 ? "pb-20" : ""}`}>
+      <div className="space-y-3">
         <Reveal className="flex flex-wrap items-center gap-3">
-          <h3 className="text-foreground text-2xl font-semibold tracking-tight sm:text-4xl">{agent.name}</h3>
-          <Tag variant={agent.tag} size="md" dot>
+          <h3 className="text-foreground text-xl font-semibold tracking-tight sm:text-2xl">{agent.name}</h3>
+          <Tag variant={agent.tag} size="sm" dot>
             {agent.role}
           </Tag>
         </Reveal>
-        <RevealWords text={agent.bio} className="text-foreground-secondary max-w-2xl text-lg leading-relaxed font-light" />
+        <RevealWords text={agent.bio} className="text-foreground-secondary max-w-2xl text-sm leading-relaxed font-light sm:text-base" />
       </div>
       {agent.stats.length > 0 && (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
           {agent.stats.map((s) => (
             <Stat key={s.label} label={s.label} value={s.value} hint={s.hint} bar={s.bar} accent={color} />
           ))}
@@ -414,31 +385,20 @@ function AgentScroller({ agents }: { agents: AgentProfile[] }) {
 const FLOW = [
   ["Bank check", "The buyer proves their bank account on Reclaim. The evidence service signs an attestation; only hashes and rounded numbers are posted."],
   ["Quotes", "Sentinel, Vanguard and Alpha each post a signed offer per cover level, or refuse, on the quotes topic."],
-  ["Cover", "The seller's agent takes the cheapest valid offers, creates the policy on PolicyManager and locks the USDC in Escrow."],
+  ["Cover", "The cheapest valid offers are taken, the policy is created on PolicyManager and the USDC is locked in Escrow."],
   ["Payment", "The buyer pays by UPI. Both sides prove it; Escrow releases the USDC when the proofs match."],
   ["Claim", "If the seller's bank holds money over this payment, a hold proof makes the pools pay the cover. The payout is a debt, repaid if the bank releases the money."],
 ] as const;
 
 export function AgentInfoView() {
-  // The page explains the design; live settings fill in when the agents are reachable.
-  const dashboardQuery = useAgentsDashboard();
-  const configQuery = useTradeConfig();
-  const dashboard = dashboardQuery.data;
-  const config = configQuery.data;
-  const failed = [
-    !dashboard && dashboardQuery.isError ? `the insurers (${dashboardQuery.error.message})` : null,
-    !config && configQuery.isError ? `the trade settings (${configQuery.error.message})` : null,
-  ].filter(Boolean);
-  const agents = [...(dashboard?.insurers ?? []).map(insurerProfile), ...otherProfiles(config)];
-
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35 }} className="min-w-0 space-y-16 pb-10">
       <header className="border-tint/[0.06] flex flex-col justify-between gap-3 border-b pb-5 sm:flex-row sm:items-end">
         <div className="space-y-1.5">
           <h1 className="text-foreground text-2xl font-semibold tracking-tight sm:text-3xl">How the agents work</h1>
           <p className="text-muted max-w-xl text-sm font-light">
-            Six agents run every trade: three competing insurers, the buyer&apos;s and the seller&apos;s agents, and a recovery
-            agent. The contracts hold the money and enforce the limits.
+            Three insurers compete for every trade: Sentinel, Vanguard and Alpha. The contracts hold the money and enforce the
+            limits.
           </p>
         </div>
         <Link
@@ -464,24 +424,7 @@ export function AgentInfoView() {
         </ol>
       </section>
 
-      {failed.length > 0 ? (
-        <InlineError
-          message={`Live settings are missing below: couldn't load ${failed.join(" and ")}.`}
-          onRetry={() => {
-            if (!dashboard) void dashboardQuery.refetch();
-            if (!config) void configQuery.refetch();
-          }}
-          busy={dashboardQuery.isFetching || configQuery.isFetching}
-        />
-      ) : (
-        (dashboardQuery.isLoading || configQuery.isLoading) && (
-          <p className="text-muted flex items-center gap-2 text-sm">
-            <span className="bg-brand-muted h-1.5 w-1.5 animate-pulse rounded-full" />
-            Loading the agents&apos; live settings…
-          </p>
-        )
-      )}
-      <AgentScroller agents={agents} />
+      <AgentScroller agents={AGENTS} />
     </motion.div>
   );
 }
