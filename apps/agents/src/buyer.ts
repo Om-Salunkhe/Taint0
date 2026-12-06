@@ -265,7 +265,15 @@ export class Buyer {
     this.note(t, `request posted (requests #${r.sequence}); insurers have ${cfg.quoteWindowSeconds}s to quote`);
     this.save(t);
     // The pass on the evidence record, beside the payment, hold and recovery records: its hash, never its contents.
-    const passMsg: EvidenceMsg = { v: 1, kind: 'evidence', tradeId, evidence: 'pass', attestationHash: passHash, at: Math.floor(Date.now() / 1000) };
+    const passMsg: EvidenceMsg = {
+      v: 1,
+      kind: 'evidence',
+      tradeId,
+      evidence: 'pass',
+      attestationHash: passHash,
+      ...(ev?.pass?.reclaim && { reclaimProofHash: ev.pass.reclaim.proofHash }),
+      at: Math.floor(Date.now() / 1000),
+    };
     try {
       const e = await this.publish(cfg.topics.evidence, encode(passMsg));
       this.note(t, `pass record posted (evidence #${e.sequence})`);

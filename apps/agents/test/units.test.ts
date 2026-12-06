@@ -6,7 +6,7 @@ import { loadFileConfig } from '../src/config.js';
 import { fraudScore, usdToMicro } from '../src/fraud.js';
 import { Mirror } from '../src/hedera.js';
 import { hederaKey, evmWallet } from '../src/keys.js';
-import { encode, QuoteMsg, RequestMsg, shortReason } from '../src/messages.js';
+import { encode, EvidenceMsg, QuoteMsg, RequestMsg, shortReason } from '../src/messages.js';
 import { parseAnswer } from '../src/model.js';
 import { quoteDomain, quoteSigner, signQuote } from '../src/quote.js';
 import { chooseCover, selectQuotes, type Candidate } from '../src/seller.js';
@@ -170,5 +170,13 @@ assert.deepEqual(store.excessRecord('alpha'), { claims: 1, beyondTrade: 1 }, 'â‚
 assert.equal(store.reservedMicro('alpha'), 0n);
 store.saveX402({ payer: '0.0.1005', payee: '0.0.1004', tradeId: 't1', amountMicro: '10000', txId: '0.0.1005@1.2' });
 assert.equal(store.x402Spent('0.0.1005', '2000-01-01T00:00:00.000Z'), 10_000n);
+
+// ---- Evidence messages carry the Reclaim proof hash; older messages without it still parse ----
+const ev0 = { v: 1, kind: 'evidence', tradeId: 'tz-1', evidence: 'payment', attestationHash: '0x' + '11'.repeat(32), at: 1 } as const;
+assert.equal(EvidenceMsg.safeParse(ev0).success, true, 'without the field');
+const ev1 = { ...ev0, evidence: 'hold' as const, holdDate: 1, claimTx: '0x' + '22'.repeat(32), reclaimProofHash: '0x' + '33'.repeat(32) };
+assert.equal(EvidenceMsg.parse(ev1).reclaimProofHash, ev1.reclaimProofHash);
+assert.ok(encode(EvidenceMsg.parse(ev1)).length < 1024, 'fits the topic limit');
+assert.equal(EvidenceMsg.safeParse({ ...ev0, reclaimProofHash: 'nope' }).success, false);
 
 console.log('units: all checks passed');

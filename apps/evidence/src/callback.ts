@@ -42,13 +42,14 @@ async function receiveBound(body: CallbackBody, sessionId: string) {
 }
 
 /** Rules, attestation and match data for a verified result; the raw values stop here. */
-function record(p: NonNullable<ReturnType<typeof store.getProof>>, input: NonNullable<ReturnType<typeof store.getInput>>, proofs: { proofValid?: boolean; data?: { extractedParameters?: Record<string, string>; context?: Record<string, unknown> }; proof?: { claimData: { timestampS: number } } }[]) {
+function record(p: NonNullable<ReturnType<typeof store.getProof>>, input: NonNullable<ReturnType<typeof store.getInput>>, proofs: { proofValid?: boolean; data?: { extractedParameters?: Record<string, string>; context?: Record<string, unknown> }; proof?: { identifier?: string; claimData: { timestampS: number; identifier?: string } } }[]) {
   const verified: VerifiedProof[] = proofs
     .filter((x) => x.proofValid && x.data)
     .map((x) => ({
       extractedParameters: x.data!.extractedParameters ?? {},
       context: x.data!.context ?? {},
       timestampS: x.proof?.claimData.timestampS ?? NaN,
+      identifier: x.proof?.identifier ?? x.proof?.claimData.identifier,
     }));
   const result = evaluate(p.check, input, verified, new Date(p.createdAt));
   store.dropInput(p.id);
@@ -61,6 +62,7 @@ function record(p: NonNullable<ReturnType<typeof store.getProof>>, input: NonNul
     ...(result.riskFeatures && { riskFeatures: result.riskFeatures }),
     ...(result.hold && { hold: result.hold }),
     ...(result.walletPass && { walletPass: result.walletPass }),
+    ...(result.reclaim && { reclaim: result.reclaim }),
   });
   return result;
 }
@@ -121,6 +123,7 @@ export const callback: FastifyPluginAsync = async (app) => {
           extractedParameters: x.data!.extractedParameters ?? {},
           context: x.data!.context ?? {},
           timestampS: x.proof?.claimData.timestampS ?? NaN,
+          identifier: x.proof?.identifier ?? x.proof?.claimData.identifier,
         }));
       const result = evaluate(p.check, input, verified, new Date(p.createdAt));
 
@@ -135,6 +138,7 @@ export const callback: FastifyPluginAsync = async (app) => {
         ...(result.riskFeatures && { riskFeatures: result.riskFeatures }),
         ...(result.hold && { hold: result.hold }),
         ...(result.walletPass && { walletPass: result.walletPass }),
+        ...(result.reclaim && { reclaim: result.reclaim }),
       });
       req.log.info({ proofId: p.id, tradeId: p.tradeId, check: p.check, pass: result.pass }, 'Attestation signed');
       return reply.send();
