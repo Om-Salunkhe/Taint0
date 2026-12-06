@@ -23,8 +23,10 @@ Hedera smart contracts hold the money. ENS names prove who each agent is.
 ![Reclaim](https://img.shields.io/badge/Reclaim-zkTLS-6C47FF?style=flat-square)
 ![x402](https://img.shields.io/badge/x402-agent_payments-0A0A0A?style=flat-square)
 
-[Live demo](https://taint0.vercel.app) &nbsp;•&nbsp; [Why it exists](#1-why-taint-zero-exists) &nbsp;•&nbsp; [How it works](#2-how-one-trade-works) &nbsp;•&nbsp; [Hedera](#5-hedera-integration) &nbsp;•&nbsp; [ENS](#6-ens-integration) &nbsp;•&nbsp; [Proof](#7-on-chain-proof) &nbsp;•&nbsp; [Deployment](#10-how-the-agents-are-deployed)
+</div>
 
+<div align="center">
+<img src="./assets/header.png" alt="How trade works" width="820" />
 </div>
 
 ---
@@ -49,22 +51,26 @@ lock and the insurers' pools within one transaction.
 3. [Architecture](#3-architecture)
 4. [Key architectural decisions](#4-key-architectural-decisions)
 5. [Hedera integration](#5-hedera-integration)
-    - 5.1 [Deployed contracts (Hedera testnet, chain 296)](#51-deployed-contracts-hedera-testnet-chain-296)
-    - 5.2 [HCS topics](#52-hcs-topics)
-    - 5.3 [Agent accounts](#53-agent-accounts)
+   - 5.1 [Deployed contracts (Hedera testnet, chain 296)](#51-deployed-contracts-hedera-testnet-chain-296)
+   - 5.2 [HCS topics](#52-hcs-topics)
+   - 5.3 [Agent accounts](#53-agent-accounts)
 6. [ENS integration](#6-ens-integration)
-    - 6.1 [Where ENS changes behaviour](#61-where-ens-changes-behaviour)
-    - 6.2 [Standards used](#62-standards-used)
-    - 6.3 [ENS names and proofs](#63-ens-names-and-proofs)
+   - 6.1 [Where ENS changes behaviour](#61-where-ens-changes-behaviour)
+   - 6.2 [Standards used](#62-standards-used)
+   - 6.3 [ENS names and proofs](#63-ens-names-and-proofs)
 7. [On-chain proof](#7-on-chain-proof)
 8. [The insurers and their pricing](#8-the-insurers-and-their-pricing)
-    - 8.1 [The formula](#81-the-formula)
-9. [Security and privacy](#9-security-and-privacy)
-10. [How the agents are deployed](#10-how-the-agents-are-deployed)
-    - 10.1 [What runs inside the agents service](#101-what-runs-inside-the-agents-service)
-11. [Repository map](#11-repository-map)
-12. [Limitations](#12-limitations)
-13. [License](#13-license)
+   - 8.1 [The formula](#81-the-formula)
+9. [How the agents make money](#9-how-the-agents-make-money)
+   - 9.1 [Where the money comes from](#91-where-the-money-comes-from)
+   - 9.2 [Where one premium goes](#92-where-one-premium-goes)
+   - 9.3 [Why it stays profitable](#93-why-it-stays-profitable)
+10. [Security and privacy](#10-security-and-privacy)
+11. [How the agents are deployed](#11-how-the-agents-are-deployed)
+    - 11.1 [What runs inside the agents service](#111-what-runs-inside-the-agents-service)
+12. [Repository map](#12-repository-map)
+13. [Limitations](#13-limitations)
+14. [License](#14-license)
 
 ---
 
@@ -76,6 +82,16 @@ PIX, SEPA Instant, Faster Payments or any other rail) from an account the seller
 
 When that money traces back to a fraud complaint, the authorities ask the seller's bank to freeze it, often the
 **entire account**, sometimes months after the trade. The seller becomes collateral damage in someone else's fraud.
+
+|               |                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **$228.7B**   | moved in peer-to-peer crypto transfers, **96% of it in stablecoins** (Chainalysis, 2026 Global Crypto Adoption Index)       |
+| **6.5M+**     | financial fraud complaints in India, with **₹55,000 Cr** reported (National Cyber Crime Reporting Portal, 2021–25, via PIB) |
+| **₹8,189 Cr** | held under bank liens (same source)                                                                                         |
+
+Stablecoins already carry a large share of the world's peer-to-peer money. Every time they are sold for local
+currency, the fiat leg carries someone else's fraud risk, and today nobody prices it, insures it, or pays out when the
+bank freezes it.
 
 We started in India, our first market. One Binance P2P sale of 1,000 USDT led to three bank holds
 totalling **₹2.19 lakh (about $2,600)** in September and October 2026. Even under a draft RBI rule (effective 1 April 2027) that limits a hold to the disputed amount, the seller loses access to that money for months and has only
@@ -372,7 +388,47 @@ cover, $0.38 for 100% and $0.45 for 150%.
 
 ---
 
-## 9. Security and privacy
+## 9. How the agents make money
+
+Each insurer agent runs as a self-funding business. It earns more than it pays out by construction, not by hope.
+
+### 9.1 Where the money comes from
+
+| Stream                  | Who earns                                          | How it is paid                                                             |
+| ----------------------- | -------------------------------------------------- | -------------------------------------------------------------------------- |
+| **Underwriting margin** | Each insurer (0.05–0.20% of every trade it covers) | Inside the premium; withdrawn on-chain with `PolicyManager.withdrawMargin` |
+| **Pool yield**          | The capital behind each pool                       | The rest of the premium stays in the `InsurancePool` and raises its value  |
+| **Selling data**        | Vanguard, $0.01 per fraud check                    | x402, USDC on Hedera; Alpha buys it within a $0.50 daily cap               |
+| **Matching**            | The matching service, $0.05 per auto-match         | x402, paid by the buyer's agent                                            |
+
+### 9.2 Where one premium goes
+
+A salaried buyer at Sentinel pays **0.38%** of the trade:
+
+| Part             | Share | Goes to                                |
+| ---------------- | :---: | -------------------------------------- |
+| Expected loss    | 0.20% | Stays in the pool to pay future claims |
+| Cost of pool use | 0.08% | The pool's capital                     |
+| Margin           | 0.10% | Sentinel                               |
+
+### 9.3 Why it stays profitable
+
+- **Priced above the expected loss.** The formula adds the cost of capital and a margin on top of the expected loss,
+  and code rejects any model answer outside the band. The contracts check the fee band again.
+- **Payouts come back.** A claim is a debt: when the bank lifts a hold, the seller repays the buyer's lock and the
+  pools. Only the part never recovered is a real loss, which is why `LGD` starts at 50%.
+- **The buyer takes the first loss.** A 10–30% buyer lock pays before any pool does.
+- **No overreach.** Each insurer stops quoting at its own pool-use line (60%, 75% or 85%), and the price rises as the
+  pool fills.
+- **It learns.** Claim rates update per risk group after every closed policy, so prices track real losses.
+
+**At scale:** covering just 1% of the $228.7B peer-to-peer flow at the starting rate above would bring in about
+**$8.7M a year in premiums**: roughly **$2.3M of insurer margin** and **$1.8M for pool capital**, before any x402
+revenue. This is an illustration from the live pricing settings, not current volume.
+
+---
+
+## 10. Security and privacy
 
 - **No raw bank data anywhere.** The evidence service never returns or stores balances, names or account numbers. HCS
   messages, logs and browser bundles carry only hashes and rounded numbers.
@@ -390,7 +446,7 @@ cover, $0.38 for 100% and $0.45 for 150%.
 
 ---
 
-## 10. How the agents are deployed
+## 11. How the agents are deployed
 
 All six agents (Sentinel, Vanguard, Alpha, buyer, seller and recovery) and the matching agent run in **one Node.js
 process** ([`apps/agents/src/index.ts`](apps/agents/src/index.ts)) on Render, next to the evidence service and the Demo
@@ -398,7 +454,7 @@ Bank. Each agent still has its **own Hedera account and key**, its own ENS name 
 on HCS they act as separate parties. One process keeps the topic bus, the SQLite store and the shared pool reads in one
 place, which is simpler and cheaper to run than six services. Setup: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-### 10.1 What runs inside the agents service
+### 11.1 What runs inside the agents service
 
 | Component                                          | What it does                                                                                                                                                                              |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -415,7 +471,7 @@ resolved from ENS, and the evidence service's signer, then resumes any unfinishe
 
 ---
 
-## 11. Repository map
+## 12. Repository map
 
 | Path                                                             | What it is                                                                                                              |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -429,7 +485,7 @@ resolved from ENS, and the evidence service's signer, then resumes any unfinishe
 
 ---
 
-## 12. Limitations
+## 13. Limitations
 
 Taint Zero is a working prototype, and we want to be clear about what it does not do.
 
@@ -455,7 +511,7 @@ Taint Zero is a working prototype, and we want to be clear about what it does no
 
 ---
 
-## 13. License
+## 14. License
 
 Distributed under the terms in [LICENSE](./LICENSE).
 
